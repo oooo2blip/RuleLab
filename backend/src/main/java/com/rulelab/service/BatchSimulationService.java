@@ -11,7 +11,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -37,9 +36,6 @@ public class BatchSimulationService {
                 runs, maxSteps, initialVariables, mainVariable);
 
         List<Rule> rules = ruleRepository.findAllByOrderByOrderIndexAsc();
-        List<Rule> enabledRules = rules.stream()
-                .filter(r -> r.getEnabled() == null || r.getEnabled())
-                .collect(Collectors.toList());
 
         List<BatchSimulationDTO.SingleRunResult> results = new ArrayList<>();
         List<Integer> allMainValues = new ArrayList<>();
@@ -51,9 +47,9 @@ public class BatchSimulationService {
             List<ExecutionResultDTO> executionSteps;
             
             if (multiRound) {
-                executionSteps = ruleEngine.executeRulesMultiRound(enabledRules, runVariables);
+                executionSteps = ruleEngine.executeRulesMultiRound(rules, runVariables);
             } else {
-                executionSteps = ruleEngine.executeRules(enabledRules, runVariables);
+                executionSteps = ruleEngine.executeRules(rules, runVariables);
             }
             
             Map<String, Integer> finalVariables = new LinkedHashMap<>();

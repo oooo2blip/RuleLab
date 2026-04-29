@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Data
 public class RuleDTO {
@@ -23,6 +24,7 @@ public class RuleDTO {
     private String branchType;
     private String conditionLogic;
     private RuleNodeDTO.ConditionGroupDTO conditionGroup;
+    private List<Map<String, Object>> conditions;
     private Boolean hasElse;
     private Integer depth;
     private Double conditionProbability;
