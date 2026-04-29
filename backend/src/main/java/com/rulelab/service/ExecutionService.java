@@ -3,7 +3,9 @@ package com.rulelab.service;
 import com.rulelab.dto.ExecutionResultDTO;
 import com.rulelab.dto.RuleEngineState;
 import com.rulelab.dto.VariableDTO;
+import com.rulelab.dto.VariableChangeDTO;
 import com.rulelab.engine.RuleEngine;
+import com.rulelab.engine.TreeRuleEngine;
 import com.rulelab.entity.Rule;
 import com.rulelab.repository.ExecutionRecordRepository;
 import com.rulelab.repository.RuleRepository;
@@ -22,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class ExecutionService {
 
     private final RuleEngine ruleEngine;
+    private final TreeRuleEngine treeRuleEngine;
     private final RuleRepository ruleRepository;
     private final ExecutionRecordRepository executionRecordRepository;
     private final VariableService variableService;
@@ -48,10 +51,30 @@ public class ExecutionService {
         new Thread(() -> {
             try {
                 List<ExecutionResultDTO> results;
-                if (multiRound) {
-                    results = ruleEngine.executeRulesMultiRound(allRules, initialVariables);
+                
+                boolean hasTreeStructure = allRules.stream()
+                        .anyMatch(r -> r.isConditionBlock() || r.getParentId() != null);
+                
+                if (hasTreeStructure) {
+                    log.info("Using TreeRuleEngine for tree structure rules");
+                    if (multiRound) {
+                        results = convertTreeResultsToExecutionResults(
+                                treeRuleEngine.executeTreeRulesMultiRound(allRules, initialVariables),
+                                true
+                        );
+                    } else {
+                        results = convertTreeResultsToExecutionResults(
+                                treeRuleEngine.executeTreeRules(allRules, initialVariables),
+                                false
+                        );
+                    }
                 } else {
-                    results = ruleEngine.executeRules(allRules, initialVariables);
+                    log.info("Using RuleEngine for flat rules");
+                    if (multiRound) {
+                        results = ruleEngine.executeRulesMultiRound(allRules, initialVariables);
+                    } else {
+                        results = ruleEngine.executeRules(allRules, initialVariables);
+                    }
                 }
                 
                 for (ExecutionResultDTO result : results) {
@@ -75,6 +98,132 @@ public class ExecutionService {
         }).start();
 
         return getCurrentState();
+    }
+
+    private List<ExecutionResultDTO> convertTreeResultsToExecutionResults(
+            List<com.rulelab.dto.TreeExecutionResultDTO> treeResults,
+            boolean isMultiRound) {
+        
+        List<ExecutionResultDTO> results = new ArrayList<>();
+        
+        if (isMultiRound) {
+            Map<String, Integer> variablesBefore = new LinkedHashMap<>();
+            Map<String, Integer> variablesAfter = new LinkedHashMap<>();
+            List<VariableChangeDTO> allChanges = new ArrayList<>();
+            int currentRound = 0;
+            
+            for (com.rulelab.dto.TreeExecutionResultDTO treeResult : treeResults) {
+                if (treeResult.getRoundNumber() != currentRound) {
+                    if (currentRound > 0) {
+                        ExecutionResultDTO roundResult = ExecutionResultDTO.builder()
+                                .roundNumber(currentRound)
+                                .variablesBefore(new LinkedHashMap<>(variablesBefore))
+                                .variablesAfter(new LinkedHashMap<>(variablesAfter))
+                                .variableChanges(new ArrayList<>(allChanges))
+                                .ruleTriggered(!allChanges.isEmpty())
+                                .completed(false)
+                                .build();
+                        results.add(roundResult);
+                    }
+                    currentRound = treeResult.getRoundNumber();
+                    variablesBefore = treeResult.getVariablesBefore() != null 
+                            ? new LinkedHashMap<>(treeResult.getVariablesBefore()) 
+                            : new LinkedHashMap<>();
+                    variablesAfter = new LinkedHashMap<>();
+                    allChanges = new ArrayList<>();
+                }
+                
+                if (treeResult.getVariablesAfter() != null) {
+                    variablesAfter = new LinkedHashMap<>(treeResult.getVariablesAfter());
+                }
+                if (treeResult.getVariableChanges() != null) {
+                    allChanges.addAll(treeResult.getVariableChanges());
+                }
+            }
+            
+            if (currentRound > 0) {
+                ExecutionResultDTO finalResult = ExecutionResultDTO.builder()
+                        .roundNumber(currentRound)
+                        .variablesBefore(variablesBefore)
+                        .variablesAfter(variablesAfter)
+                        .variableChanges(allChanges)
+                        .ruleTriggered(!allChanges.isEmpty())
+                        .completed(true)
+                        .build();
+                results.add(finalResult);
+            }
+        } else {
+            int step = 0;
+            for (com.rulelab.dto.TreeExecutionResultDTO treeResult : treeResults) {
+                List<ExecutionResultDTO> flatResults = flattenTreeResult(treeResult, ++step);
+                results.addAll(flatResults);
+            }
+            
+            if (!results.isEmpty()) {
+                results.get(results.size() - 1).setCompleted(true);
+            }
+        }
+        
+        return results;
+    }
+
+    private List<ExecutionResultDTO> flattenTreeResult(
+            com.rulelab.dto.TreeExecutionResultDTO treeResult,
+            int step) {
+        
+        List<ExecutionResultDTO> results = new ArrayList<>();
+        
+        ExecutionResultDTO.ExecutionResultDTOBuilder builder = ExecutionResultDTO.builder()
+                .roundNumber(step)
+                .triggeredRuleId(treeResult.getNodeId())
+                .triggeredRuleName(
+                        treeResult.getNodeType() != null 
+                                ? (treeResult.getNodeType().equals("condition_block") ? "条件块" : "规则") 
+                                : "规则"
+                )
+                .ruleEnabled(treeResult.getNodeEnabled())
+                .variablesBefore(treeResult.getVariablesBefore())
+                .variablesAfter(treeResult.getVariablesAfter())
+                .variableChanges(treeResult.getVariableChanges())
+                .ruleTriggered(treeResult.getConditionSatisfied() != null ? treeResult.getConditionSatisfied() : false)
+                .completed(false);
+        
+        if (treeResult.getConditionResults() != null && !treeResult.getConditionResults().isEmpty()) {
+            com.rulelab.dto.TreeExecutionResultDTO.ConditionResultDTO firstCond = treeResult.getConditionResults().get(0);
+            builder.conditionType(firstCond.getConditionType())
+                    .conditionVariable(firstCond.getConditionVariable())
+                    .conditionValue(firstCond.getConditionValue())
+                    .conditionVariableValue(firstCond.getCurrentValue())
+                    .conditionExpression(firstCond.getExpression())
+                    .conditionResult(firstCond.getResult());
+        }
+        
+        if (treeResult.getActionResults() != null && !treeResult.getActionResults().isEmpty()) {
+            com.rulelab.dto.TreeExecutionResultDTO.ActionResultDTO firstAction = treeResult.getActionResults().get(0);
+            builder.actionType(firstAction.getActionType())
+                    .actionTargetVariable(firstAction.getActionTargetVariable())
+                    .actionSourceVariable(firstAction.getActionSourceVariable())
+                    .actionValue(firstAction.getActionValue())
+                    .actionExpression(firstAction.getExpression())
+                    .actionTargetValueBefore(firstAction.getValueBefore())
+                    .actionTargetValueAfter(firstAction.getValueAfter());
+        }
+        
+        results.add(builder.build());
+        
+        if (treeResult.getThenBranchResults() != null) {
+            for (com.rulelab.dto.TreeExecutionResultDTO child : treeResult.getThenBranchResults()) {
+                results.addAll(flattenTreeResult(child, step));
+            }
+        }
+        
+        if (treeResult.getElseBranchResults() != null) {
+            for (com.rulelab.dto.TreeExecutionResultDTO child : treeResult.getElseBranchResults()) {
+                results.addAll(flattenTreeResult(child, step));
+            }
+        }
+        
+        return results;
     }
 
     public RuleEngineState startExecution(int initialValue) {
