@@ -43,15 +43,15 @@ public class ExecutionService {
 
         log.info("Starting execution with initial variables: {}, multiRound={}", initialVariables, multiRound);
 
-        List<Rule> enabledRules = ruleRepository.findByEnabledTrueOrderByOrderIndexAsc();
+        List<Rule> allRules = ruleRepository.findAllByOrderByOrderIndexAsc();
         
         new Thread(() -> {
             try {
                 List<ExecutionResultDTO> results;
                 if (multiRound) {
-                    results = ruleEngine.executeRulesMultiRound(enabledRules, initialVariables);
+                    results = ruleEngine.executeRulesMultiRound(allRules, initialVariables);
                 } else {
-                    results = ruleEngine.executeRules(enabledRules, initialVariables);
+                    results = ruleEngine.executeRules(allRules, initialVariables);
                 }
                 
                 for (ExecutionResultDTO result : results) {
