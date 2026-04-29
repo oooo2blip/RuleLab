@@ -46,4 +46,22 @@ public class RuleController {
         ruleService.deleteRule(id);
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping("/reorder")
+    public ResponseEntity<Void> reorderRules(@RequestBody List<Long> orderedIds) {
+        ruleService.reorderRules(orderedIds);
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/{id}/move-up")
+    public ResponseEntity<RuleDTO> moveRuleUp(@PathVariable Long id) {
+        RuleDTO updated = ruleService.moveRuleUp(id);
+        return ResponseEntity.ok(updated);
+    }
+
+    @PostMapping("/{id}/move-down")
+    public ResponseEntity<RuleDTO> moveRuleDown(@PathVariable Long id) {
+        RuleDTO updated = ruleService.moveRuleDown(id);
+        return ResponseEntity.ok(updated);
+    }
 }

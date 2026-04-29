@@ -9,18 +9,47 @@
         <span>规则编辑区</span>
         <span class="rule-count">{{ rules.length }} 条规则</span>
       </div>
+      <div class="header-hint">
+        <span>单轮模式：按顺序执行，每条规则立即更新变量</span>
+      </div>
     </div>
 
     <div class="rule-list" :class="{ 'list-empty': rules.length === 0 }">
       <TransitionGroup name="list">
         <div 
-          v-for="rule in rules" 
+          v-for="(rule, index) in rules" 
           :key="rule.id" 
           class="rule-item"
-          :class="{ disabled: !rule.enabled }"
+          :class="{ 
+            disabled: !rule.enabled,
+            'is-executing': isCurrentlyExecuting(rule.id),
+            'triggered': wasTriggered(rule.id)
+          }"
         >
           <div class="rule-header">
-            <span class="rule-index">#{{ rule.orderIndex + 1 }}</span>
+            <div class="rule-order-controls">
+              <button 
+                class="btn-icon order-btn" 
+                @click="handleMoveUp(rule, index)"
+                :disabled="disabled || index === 0"
+                title="上移"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="18 15 12 9 6 15"/>
+                </svg>
+              </button>
+              <button 
+                class="btn-icon order-btn" 
+                @click="handleMoveDown(rule, index)"
+                :disabled="disabled || index === rules.length - 1"
+                title="下移"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="6 9 12 15 18 9"/>
+                </svg>
+              </button>
+              <span class="rule-index">#{{ rule.orderIndex + 1 }}</span>
+            </div>
             <div class="rule-actions">
               <button 
                 class="btn-icon" 
@@ -56,7 +85,22 @@
           
           <div class="rule-content">
             <div class="rule-section">
-              <span class="section-label">条件</span>
+              <div class="section-header">
+                <span class="section-label">条件</span>
+                <div class="var-select-wrapper">
+                  <span class="var-prefix">IF</span>
+                  <select 
+                    v-model="rule.conditionVariable" 
+                    class="select var-select"
+                    @change="updateRule(rule)"
+                    :disabled="disabled"
+                  >
+                    <option v-for="v in availableVariables" :key="v" :value="v">
+                      {{ v }}
+                    </option>
+                  </select>
+                </div>
+              </div>
               <div class="rule-expression">
                 <select 
                   v-model="rule.conditionType" 
@@ -65,9 +109,13 @@
                   :disabled="disabled"
                 >
                   <option value="always">总是执行</option>
-                  <option value="greater_than">value > N</option>
-                  <option value="less_than">value < N</option>
-                  <option value="even">value % 2 == 0</option>
+                  <option value="equals">== N</option>
+                  <option value="greater_than">> N</option>
+                  <option value="greater_than_or_equal">>= N</option>
+                  <option value="less_than">< N</option>
+                  <option value="less_than_or_equal"><= N</option>
+                  <option value="even">% 2 == 0</option>
+                  <option value="odd">% 2 == 1</option>
                 </select>
                 
                 <template v-if="needsConditionValue(rule.conditionType)">
@@ -103,7 +151,22 @@
             </div>
             
             <div class="rule-section">
-              <span class="section-label">行为</span>
+              <div class="section-header">
+                <span class="section-label">行为</span>
+                <div class="var-select-wrapper">
+                  <span class="var-prefix">THEN</span>
+                  <select 
+                    v-model="rule.actionTargetVariable" 
+                    class="select var-select"
+                    @change="updateRule(rule)"
+                    :disabled="disabled"
+                  >
+                    <option v-for="v in availableVariables" :key="v" :value="v">
+                      {{ v }}
+                    </option>
+                  </select>
+                </div>
+              </div>
               <div class="rule-expression">
                 <select 
                   v-model="rule.actionType" 
@@ -111,33 +174,56 @@
                   @change="updateRule(rule)"
                   :disabled="disabled"
                 >
-                  <option value="add">+ N</option>
-                  <option value="subtract">- N</option>
-                  <option value="multiply">* N</option>
+                  <option value="add">+ N (加)</option>
+                  <option value="subtract">- N (减)</option>
+                  <option value="multiply">* N (乘)</option>
+                  <option value="divide">/ N (除)</option>
+                  <option value="set">= N (赋值)</option>
+                  <option value="copy">= [变量]</option>
                 </select>
                 
-                <input 
-                  type="number" 
-                  v-model.number="rule.actionValue" 
-                  class="input value-input"
-                  :class="{ 'input-error': isActionValueInvalid(rule) }"
-                  @change="updateRule(rule)"
-                  @input="onRuleInputChange(rule, 'action')"
-                  :disabled="disabled"
-                  placeholder="N"
-                />
-                <Transition name="error-fade">
-                  <div v-if="isActionValueInvalid(rule)" class="field-error">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <circle cx="12" cy="12" r="10"/>
-                      <line x1="12" y1="8" x2="12" y2="12"/>
-                      <line x1="12" y1="16" x2="12.01" y2="16"/>
-                    </svg>
-                    <span>必填</span>
-                  </div>
-                </Transition>
+                <template v-if="needsActionValue(rule.actionType)">
+                  <input 
+                    type="number" 
+                    v-model.number="rule.actionValue" 
+                    class="input value-input"
+                    :class="{ 'input-error': isActionValueInvalid(rule) }"
+                    @change="updateRule(rule)"
+                    @input="onRuleInputChange(rule, 'action')"
+                    :disabled="disabled"
+                    placeholder="N"
+                  />
+                  <Transition name="error-fade">
+                    <div v-if="isActionValueInvalid(rule)" class="field-error">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="12" y1="8" x2="12" y2="12"/>
+                        <line x1="12" y1="16" x2="12.01" y2="16"/>
+                      </svg>
+                      <span>必填</span>
+                    </div>
+                  </Transition>
+                </template>
+
+                <template v-if="rule.actionType === 'copy'">
+                  <select 
+                    v-model="rule.actionSourceVariable" 
+                    class="select source-select"
+                    @change="updateRule(rule)"
+                    :disabled="disabled"
+                  >
+                    <option v-for="v in availableVariables" :key="v" :value="v">
+                      {{ v }}
+                    </option>
+                  </select>
+                </template>
               </div>
             </div>
+          </div>
+
+          <div v-if="isCurrentlyExecuting(rule.id)" class="execution-indicator">
+            <span class="indicator-dot"></span>
+            <span>正在执行...</span>
           </div>
         </div>
       </TransitionGroup>
@@ -159,6 +245,18 @@
       
       <div class="form-row">
         <div class="form-group">
+          <label>条件变量</label>
+          <select 
+            v-model="newRule.conditionVariable" 
+            class="select"
+            :disabled="disabled"
+          >
+            <option v-for="v in availableVariables" :key="v" :value="v">
+              {{ v }}
+            </option>
+          </select>
+        </div>
+        <div class="form-group">
           <label>条件类型</label>
           <select 
             v-model="newRule.conditionType" 
@@ -166,9 +264,13 @@
             :disabled="disabled"
           >
             <option value="always">总是执行</option>
-            <option value="greater_than">value > N</option>
-            <option value="less_than">value < N</option>
-            <option value="even">value % 2 == 0</option>
+            <option value="equals">== N</option>
+            <option value="greater_than">> N</option>
+            <option value="greater_than_or_equal">>= N</option>
+            <option value="less_than">< N</option>
+            <option value="less_than_or_equal"><= N</option>
+            <option value="even">% 2 == 0</option>
+            <option value="odd">% 2 == 1</option>
           </select>
         </div>
 
@@ -199,6 +301,18 @@
 
       <div class="form-row">
         <div class="form-group">
+          <label>目标变量</label>
+          <select 
+            v-model="newRule.actionTargetVariable" 
+            class="select"
+            :disabled="disabled"
+          >
+            <option v-for="v in availableVariables" :key="v" :value="v">
+              {{ v }}
+            </option>
+          </select>
+        </div>
+        <div class="form-group">
           <label>行为类型</label>
           <select 
             v-model="newRule.actionType" 
@@ -208,30 +322,50 @@
             <option value="add">+ N (增加)</option>
             <option value="subtract">- N (减少)</option>
             <option value="multiply">* N (乘以)</option>
+            <option value="divide">/ N (除以)</option>
+            <option value="set">= N (赋值)</option>
+            <option value="copy">= [变量]</option>
           </select>
         </div>
 
-        <div class="form-group">
-          <label>行为值 N <span class="required-mark">*</span></label>
-          <input 
-            type="number" 
-            v-model.number="newRule.actionValue" 
-            class="input"
-            :class="{ 'input-error': isNewActionValueInvalid }"
-            :disabled="disabled"
-            placeholder="输入数值"
-          />
-          <Transition name="error-fade">
-            <div v-if="isNewActionValueInvalid" class="field-error inline">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="12" y1="8" x2="12" y2="12"/>
-                <line x1="12" y1="16" x2="12.01" y2="16"/>
-              </svg>
-              <span>行为值为必填项</span>
-            </div>
-          </Transition>
-        </div>
+        <template v-if="needsActionValue(newRule.actionType)">
+          <div class="form-group">
+            <label>行为值 N <span class="required-mark">*</span></label>
+            <input 
+              type="number" 
+              v-model.number="newRule.actionValue" 
+              class="input"
+              :class="{ 'input-error': isNewActionValueInvalid }"
+              :disabled="disabled"
+              placeholder="输入数值"
+            />
+            <Transition name="error-fade">
+              <div v-if="isNewActionValueInvalid" class="field-error inline">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10"/>
+                  <line x1="12" y1="8" x2="12" y2="12"/>
+                  <line x1="12" y1="16" x2="12.01" y2="16"/>
+                </svg>
+                <span>行为值为必填项</span>
+              </div>
+            </Transition>
+          </div>
+        </template>
+
+        <template v-if="newRule.actionType === 'copy'">
+          <div class="form-group">
+            <label>源变量 <span class="required-mark">*</span></label>
+            <select 
+              v-model="newRule.actionSourceVariable" 
+              class="select"
+              :disabled="disabled"
+            >
+              <option v-for="v in availableVariables" :key="v" :value="v">
+                {{ v }}
+              </option>
+            </select>
+          </div>
+        </template>
       </div>
 
       <button 
@@ -250,10 +384,18 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 
 const props = defineProps({
   rules: {
+    type: Array,
+    default: () => []
+  },
+  variables: {
+    type: Array,
+    default: () => []
+  },
+  executionHistory: {
     type: Array,
     default: () => []
   },
@@ -263,24 +405,52 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['add-rule', 'delete-rule', 'update-rule'])
+const emit = defineEmits(['add-rule', 'delete-rule', 'update-rule', 'move-rule-up', 'move-rule-down'])
 
 const newRule = ref({
   conditionType: 'always',
   conditionValue: null,
+  conditionVariable: 'value',
   actionType: 'add',
   actionValue: null,
+  actionTargetVariable: 'value',
+  actionSourceVariable: 'value',
   orderIndex: 0,
   enabled: true
 })
 
 const touchedFields = ref(new Map())
 
+const availableVariables = computed(() => {
+  if (props.variables && props.variables.length > 0) {
+    return props.variables.map(v => v.name)
+  }
+  return ['value']
+})
+
+watch(() => props.variables, (newVars) => {
+  if (newVars && newVars.length > 0) {
+    const defaultVar = newVars[0].name
+    if (!newRule.value.conditionVariable || !availableVariables.value.includes(newRule.value.conditionVariable)) {
+      newRule.value.conditionVariable = defaultVar
+    }
+    if (!newRule.value.actionTargetVariable || !availableVariables.value.includes(newRule.value.actionTargetVariable)) {
+      newRule.value.actionTargetVariable = defaultVar
+    }
+    if (!newRule.value.actionSourceVariable || !availableVariables.value.includes(newRule.value.actionSourceVariable)) {
+      newRule.value.actionSourceVariable = defaultVar
+    }
+  }
+}, { immediate: true, deep: true })
+
 const isValidNewRule = computed(() => {
   const { conditionType, conditionValue, actionType, actionValue } = newRule.value
   
   if (!actionType) return false
-  if (actionValue === null || actionValue === undefined || isNaN(actionValue)) return false
+  
+  if (needsActionValue(actionType)) {
+    if (actionValue === null || actionValue === undefined || isNaN(actionValue)) return false
+  }
   
   if (needsConditionValue(conditionType)) {
     if (conditionValue === null || conditionValue === undefined || isNaN(conditionValue)) return false
@@ -296,12 +466,17 @@ const isNewConditionValueInvalid = computed(() => {
 })
 
 const isNewActionValueInvalid = computed(() => {
+  if (!needsActionValue(newRule.value.actionType)) return false
   const value = newRule.value.actionValue
   return value === null || value === undefined || isNaN(value)
 })
 
 function needsConditionValue(conditionType) {
-  return ['greater_than', 'less_than'].includes(conditionType)
+  return ['greater_than', 'less_than', 'equals', 'greater_than_or_equal', 'less_than_or_equal'].includes(conditionType)
+}
+
+function needsActionValue(actionType) {
+  return ['add', 'subtract', 'multiply', 'divide', 'set'].includes(actionType)
 }
 
 function isConditionValueInvalid(rule) {
@@ -313,6 +488,7 @@ function isConditionValueInvalid(rule) {
 }
 
 function isActionValueInvalid(rule) {
+  if (!needsActionValue(rule.actionType)) return false
   const isTouched = touchedFields.value.get(`${rule.id}-action`)
   if (!isTouched) return false
   const value = rule.actionValue
@@ -323,14 +499,27 @@ function onRuleInputChange(rule, field) {
   touchedFields.value.set(`${rule.id}-${field}`, true)
 }
 
+function isCurrentlyExecuting(ruleId) {
+  if (props.executionHistory.length === 0) return false
+  const latest = props.executionHistory[props.executionHistory.length - 1]
+  return latest.triggeredRuleId === ruleId && !latest.completed
+}
+
+function wasTriggered(ruleId) {
+  return props.executionHistory.some(r => r.triggeredRuleId === ruleId && r.ruleTriggered)
+}
+
 function addRule() {
   if (!isValidNewRule.value) return
   
   emit('add-rule', {
     conditionType: newRule.value.conditionType,
     conditionValue: needsConditionValue(newRule.value.conditionType) ? newRule.value.conditionValue : null,
+    conditionVariable: newRule.value.conditionVariable || 'value',
     actionType: newRule.value.actionType,
-    actionValue: newRule.value.actionValue,
+    actionValue: needsActionValue(newRule.value.actionType) ? newRule.value.actionValue : null,
+    actionTargetVariable: newRule.value.actionTargetVariable || 'value',
+    actionSourceVariable: newRule.value.actionType === 'copy' ? newRule.value.actionSourceVariable : null,
     orderIndex: props.rules.length,
     enabled: true
   })
@@ -338,8 +527,11 @@ function addRule() {
   newRule.value = {
     conditionType: 'always',
     conditionValue: null,
+    conditionVariable: availableVariables.value[0] || 'value',
     actionType: 'add',
     actionValue: null,
+    actionTargetVariable: availableVariables.value[0] || 'value',
+    actionSourceVariable: availableVariables.value[0] || 'value',
     orderIndex: 0,
     enabled: true
   }
@@ -350,14 +542,28 @@ function deleteRule(rule) {
 }
 
 function updateRule(rule) {
-  emit('update-rule', rule.id, {
+  const updates = {
     conditionType: rule.conditionType,
-    conditionValue: needsConditionValue(rule.conditionType) ? rule.conditionValue : null,
+    conditionVariable: rule.conditionVariable,
     actionType: rule.actionType,
-    actionValue: rule.actionValue,
+    actionTargetVariable: rule.actionTargetVariable,
     enabled: rule.enabled,
     orderIndex: rule.orderIndex
-  })
+  }
+  
+  if (needsConditionValue(rule.conditionType)) {
+    updates.conditionValue = rule.conditionValue
+  }
+  
+  if (needsActionValue(rule.actionType)) {
+    updates.actionValue = rule.actionValue
+  }
+  
+  if (rule.actionType === 'copy') {
+    updates.actionSourceVariable = rule.actionSourceVariable
+  }
+  
+  emit('update-rule', rule.id, updates)
 }
 
 function toggleRule(rule) {
@@ -365,6 +571,16 @@ function toggleRule(rule) {
   emit('update-rule', rule.id, {
     enabled: rule.enabled
   })
+}
+
+function handleMoveUp(rule, index) {
+  if (index === 0) return
+  emit('move-rule-up', rule.id, index)
+}
+
+function handleMoveDown(rule, index) {
+  if (index === props.rules.length - 1) return
+  emit('move-rule-down', rule.id, index)
 }
 </script>
 
@@ -383,6 +599,11 @@ function toggleRule(rule) {
   padding: 16px 20px;
   background: var(--bg-tertiary);
   border-bottom: 1px solid var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .header-title {
@@ -400,13 +621,22 @@ function toggleRule(rule) {
 }
 
 .rule-count {
-  margin-left: auto;
+  margin-left: 8px;
   font-size: 12px;
   font-weight: 400;
   color: var(--text-secondary);
   background: var(--bg-secondary);
   padding: 2px 8px;
   border-radius: 4px;
+}
+
+.header-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: rgba(88, 166, 255, 0.1);
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(88, 166, 255, 0.2);
 }
 
 .rule-list {
@@ -452,7 +682,8 @@ function toggleRule(rule) {
   border-radius: 8px;
   padding: 16px;
   margin-bottom: 12px;
-  transition: all 0.2s ease;
+  transition: all 0.3s ease;
+  position: relative;
 }
 
 .rule-item:last-child {
@@ -467,6 +698,16 @@ function toggleRule(rule) {
   border-color: var(--accent-primary);
 }
 
+.rule-item.is-executing {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 20px rgba(88, 166, 255, 0.3);
+  animation: executing-pulse 1s ease-in-out infinite;
+}
+
+.rule-item.triggered {
+  border-left: 3px solid var(--accent-success);
+}
+
 .rule-header {
   display: flex;
   align-items: center;
@@ -474,6 +715,23 @@ function toggleRule(rule) {
   margin-bottom: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border-color);
+}
+
+.rule-order-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.order-btn {
+  padding: 4px !important;
+  width: 24px !important;
+  height: 24px !important;
+}
+
+.order-btn svg {
+  width: 12px !important;
+  height: 12px !important;
 }
 
 .rule-index {
@@ -533,7 +791,7 @@ function toggleRule(rule) {
 
 .rule-content {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 16px;
   flex-wrap: wrap;
 }
@@ -543,7 +801,13 @@ function toggleRule(rule) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 200px;
+  min-width: 250px;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .section-label {
@@ -552,6 +816,32 @@ function toggleRule(rule) {
   color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+
+.var-select-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.var-prefix {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-primary);
+  padding: 2px 6px;
+  background: rgba(88, 166, 255, 0.1);
+  border-radius: 3px;
+}
+
+.var-select {
+  max-width: 120px;
+  font-size: 12px !important;
+}
+
+.source-select {
+  max-width: 120px;
 }
 
 .rule-expression {
@@ -568,7 +858,7 @@ function toggleRule(rule) {
 
 .condition-select, .action-select {
   flex: 1;
-  min-width: 120px;
+  min-width: 140px;
 }
 
 .value-input {
@@ -609,7 +899,7 @@ function toggleRule(rule) {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-top: 20px;
+  padding-top: 24px;
   color: var(--text-secondary);
   flex-shrink: 0;
 }
@@ -617,6 +907,26 @@ function toggleRule(rule) {
 .rule-arrow svg {
   width: 24px;
   height: 24px;
+}
+
+.execution-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+  color: var(--accent-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.indicator-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  animation: pulse 1s ease-in-out infinite;
 }
 
 .add-rule-form {
@@ -651,7 +961,7 @@ function toggleRule(rule) {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-width: 150px;
+  min-width: 120px;
 }
 
 .form-group label {
@@ -701,6 +1011,24 @@ function toggleRule(rule) {
 .error-fade-enter-from,
 .error-fade-leave-to {
   opacity: 0;
+}
+
+@keyframes executing-pulse {
+  0%, 100% {
+    box-shadow: 0 0 20px rgba(88, 166, 255, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(88, 166, 255, 0.5);
+  }
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
 }
 
 @media (max-width: 768px) {
