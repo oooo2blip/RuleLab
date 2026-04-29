@@ -54,8 +54,8 @@
           </div>
         </div>
 
-        <div class="history-list">
-          <TransitionGroup name="history-item">
+        <div class="history-list" ref="historyListRef">
+          <TransitionGroup name="fade-in">
             <div 
               v-for="(record, index) in executionHistory" 
               :key="record.roundNumber" 
@@ -63,7 +63,8 @@
               :class="{ 
                 'is-latest': isLatest(index),
                 'has-change': hasChange(record),
-                'no-change': !hasChange(record)
+                'no-change': !hasChange(record),
+                'is-new': isNewItem(record.roundNumber)
               }"
             >
               <div class="item-round">
@@ -130,7 +131,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 
 const props = defineProps({
   executionHistory: {
@@ -142,6 +143,10 @@ const props = defineProps({
     default: false
   }
 })
+
+const historyListRef = ref(null)
+const newRoundNumbers = ref(new Set())
+const prevHistoryLength = ref(0)
 
 const initialValue = computed(() => {
   if (props.executionHistory.length === 0) return 0
@@ -164,6 +169,33 @@ function isLatest(index) {
 function hasChange(record) {
   return record.stateBefore !== record.stateAfter
 }
+
+function isNewItem(roundNumber) {
+  return newRoundNumbers.value.has(roundNumber)
+}
+
+watch(() => props.executionHistory.length, (newLength, oldLength) => {
+  if (newLength > oldLength) {
+    const newRecords = props.executionHistory.slice(oldLength)
+    newRecords.forEach(record => {
+      newRoundNumbers.value.add(record.roundNumber)
+    })
+    
+    setTimeout(() => {
+      newRecords.forEach(record => {
+        newRoundNumbers.value.delete(record.roundNumber)
+      })
+    }, 800)
+  }
+  prevHistoryLength.value = newLength
+})
+
+watch(() => props.executionHistory, async () => {
+  await nextTick()
+  if (historyListRef.value) {
+    historyListRef.value.scrollTop = historyListRef.value.scrollHeight
+  }
+}, { deep: true })
 </script>
 
 <style scoped>
@@ -344,6 +376,7 @@ function hasChange(record) {
   flex: 1;
   overflow-y: auto;
   padding: 12px;
+  scroll-behavior: smooth;
 }
 
 .history-item {
@@ -374,6 +407,10 @@ function hasChange(record) {
 .history-item.no-change {
   border-left: 3px solid var(--text-secondary);
   opacity: 0.8;
+}
+
+.history-item.is-new {
+  animation: fadeInSlide 0.6s ease-out;
 }
 
 .item-round {
@@ -502,15 +539,36 @@ function hasChange(record) {
   height: 14px;
 }
 
-.history-item-enter-active,
-.history-item-leave-active {
+.fade-in-enter-active {
+  animation: fadeInSlide 0.6s ease-out;
+}
+
+.fade-in-leave-active {
   transition: all 0.3s ease;
 }
 
-.history-item-enter-from,
-.history-item-leave-to {
+.fade-in-enter-from,
+.fade-in-leave-to {
   opacity: 0;
-  transform: translateY(-10px);
+  transform: translateX(-20px);
+}
+
+@keyframes fadeInSlide {
+  0% {
+    opacity: 0;
+    transform: translateX(-30px) scale(0.95);
+    box-shadow: 0 0 0 0 rgba(88, 166, 255, 0);
+  }
+  50% {
+    opacity: 0.8;
+    transform: translateX(5px) scale(1.02);
+    box-shadow: 0 0 20px 5px rgba(88, 166, 255, 0.2);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    box-shadow: 0 0 0 0 rgba(88, 166, 255, 0);
+  }
 }
 
 @keyframes pulse {

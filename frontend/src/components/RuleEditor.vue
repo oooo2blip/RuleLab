@@ -70,15 +70,28 @@
                   <option value="even">value % 2 == 0</option>
                 </select>
                 
-                <input 
-                  v-if="needsConditionValue(rule.conditionType)"
-                  type="number" 
-                  v-model.number="rule.conditionValue" 
-                  class="input value-input"
-                  @change="updateRule(rule)"
-                  :disabled="disabled"
-                  placeholder="N"
-                />
+                <template v-if="needsConditionValue(rule.conditionType)">
+                  <input 
+                    type="number" 
+                    v-model.number="rule.conditionValue" 
+                    class="input value-input"
+                    :class="{ 'input-error': isConditionValueInvalid(rule) }"
+                    @change="updateRule(rule)"
+                    @input="onRuleInputChange(rule, 'condition')"
+                    :disabled="disabled"
+                    placeholder="N"
+                  />
+                  <Transition name="error-fade">
+                    <div v-if="isConditionValueInvalid(rule)" class="field-error">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="12" y1="8" x2="12" y2="12"/>
+                        <line x1="12" y1="16" x2="12.01" y2="16"/>
+                      </svg>
+                      <span>必填</span>
+                    </div>
+                  </Transition>
+                </template>
               </div>
             </div>
             
@@ -107,10 +120,22 @@
                   type="number" 
                   v-model.number="rule.actionValue" 
                   class="input value-input"
+                  :class="{ 'input-error': isActionValueInvalid(rule) }"
                   @change="updateRule(rule)"
+                  @input="onRuleInputChange(rule, 'action')"
                   :disabled="disabled"
                   placeholder="N"
                 />
+                <Transition name="error-fade">
+                  <div v-if="isActionValueInvalid(rule)" class="field-error">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"/>
+                      <line x1="12" y1="8" x2="12" y2="12"/>
+                      <line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
+                    <span>必填</span>
+                  </div>
+                </Transition>
               </div>
             </div>
           </div>
@@ -147,19 +172,29 @@
           </select>
         </div>
 
-        <div 
-          v-if="needsConditionValue(newRule.conditionType)"
-          class="form-group"
-        >
-          <label>条件值 N</label>
-          <input 
-            type="number" 
-            v-model.number="newRule.conditionValue" 
-            class="input"
-            :disabled="disabled"
-            placeholder="输入数值"
-          />
-        </div>
+        <template v-if="needsConditionValue(newRule.conditionType)">
+          <div class="form-group">
+            <label>条件值 N <span class="required-mark">*</span></label>
+            <input 
+              type="number" 
+              v-model.number="newRule.conditionValue" 
+              class="input"
+              :class="{ 'input-error': isNewConditionValueInvalid }"
+              :disabled="disabled"
+              placeholder="输入数值"
+            />
+            <Transition name="error-fade">
+              <div v-if="isNewConditionValueInvalid" class="field-error inline">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10"/>
+                  <line x1="12" y1="8" x2="12" y2="12"/>
+                  <line x1="12" y1="16" x2="12.01" y2="16"/>
+                </svg>
+                <span>条件值为必填项</span>
+              </div>
+            </Transition>
+          </div>
+        </template>
       </div>
 
       <div class="form-row">
@@ -177,14 +212,25 @@
         </div>
 
         <div class="form-group">
-          <label>行为值 N</label>
+          <label>行为值 N <span class="required-mark">*</span></label>
           <input 
             type="number" 
             v-model.number="newRule.actionValue" 
             class="input"
+            :class="{ 'input-error': isNewActionValueInvalid }"
             :disabled="disabled"
             placeholder="输入数值"
           />
+          <Transition name="error-fade">
+            <div v-if="isNewActionValueInvalid" class="field-error inline">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+              <span>行为值为必填项</span>
+            </div>
+          </Transition>
         </div>
       </div>
 
@@ -221,28 +267,60 @@ const emit = defineEmits(['add-rule', 'delete-rule', 'update-rule'])
 
 const newRule = ref({
   conditionType: 'always',
-  conditionValue: 0,
+  conditionValue: null,
   actionType: 'add',
-  actionValue: 1,
+  actionValue: null,
   orderIndex: 0,
   enabled: true
 })
+
+const touchedFields = ref(new Map())
 
 const isValidNewRule = computed(() => {
   const { conditionType, conditionValue, actionType, actionValue } = newRule.value
   
   if (!actionType) return false
-  if (actionValue === undefined || actionValue === null) return false
+  if (actionValue === null || actionValue === undefined || isNaN(actionValue)) return false
   
   if (needsConditionValue(conditionType)) {
-    if (conditionValue === undefined || conditionValue === null) return false
+    if (conditionValue === null || conditionValue === undefined || isNaN(conditionValue)) return false
   }
   
   return true
 })
 
+const isNewConditionValueInvalid = computed(() => {
+  if (!needsConditionValue(newRule.value.conditionType)) return false
+  const value = newRule.value.conditionValue
+  return value === null || value === undefined || isNaN(value)
+})
+
+const isNewActionValueInvalid = computed(() => {
+  const value = newRule.value.actionValue
+  return value === null || value === undefined || isNaN(value)
+})
+
 function needsConditionValue(conditionType) {
   return ['greater_than', 'less_than'].includes(conditionType)
+}
+
+function isConditionValueInvalid(rule) {
+  if (!needsConditionValue(rule.conditionType)) return false
+  const isTouched = touchedFields.value.get(`${rule.id}-condition`)
+  if (!isTouched) return false
+  const value = rule.conditionValue
+  return value === null || value === undefined || isNaN(value)
+}
+
+function isActionValueInvalid(rule) {
+  const isTouched = touchedFields.value.get(`${rule.id}-action`)
+  if (!isTouched) return false
+  const value = rule.actionValue
+  return value === null || value === undefined || isNaN(value)
+}
+
+function onRuleInputChange(rule, field) {
+  touchedFields.value.set(`${rule.id}-${field}`, true)
 }
 
 function addRule() {
@@ -259,9 +337,9 @@ function addRule() {
   
   newRule.value = {
     conditionType: 'always',
-    conditionValue: 0,
+    conditionValue: null,
     actionType: 'add',
-    actionValue: 1,
+    actionValue: null,
     orderIndex: 0,
     enabled: true
   }
@@ -457,6 +535,7 @@ function toggleRule(rule) {
   display: flex;
   align-items: center;
   gap: 16px;
+  flex-wrap: wrap;
 }
 
 .rule-section {
@@ -464,6 +543,7 @@ function toggleRule(rule) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 200px;
 }
 
 .section-label {
@@ -478,6 +558,7 @@ function toggleRule(rule) {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .select, .input {
@@ -487,10 +568,41 @@ function toggleRule(rule) {
 
 .condition-select, .action-select {
   flex: 1;
+  min-width: 120px;
 }
 
 .value-input {
   width: 100px;
+  transition: all 0.2s ease;
+}
+
+.input-error {
+  border-color: var(--accent-danger) !important;
+  background: rgba(248, 81, 73, 0.05) !important;
+}
+
+.input-error:focus {
+  border-color: var(--accent-danger) !important;
+  box-shadow: 0 0 0 3px rgba(248, 81, 73, 0.1) !important;
+}
+
+.field-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--accent-danger);
+  white-space: nowrap;
+}
+
+.field-error.inline {
+  margin-top: 4px;
+}
+
+.field-error svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }
 
 .rule-arrow {
@@ -499,6 +611,7 @@ function toggleRule(rule) {
   justify-content: center;
   padding-top: 20px;
   color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .rule-arrow svg {
@@ -530,6 +643,7 @@ function toggleRule(rule) {
   display: flex;
   gap: 12px;
   margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 
 .form-group {
@@ -537,12 +651,20 @@ function toggleRule(rule) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 150px;
 }
 
 .form-group label {
+  display: flex;
+  align-items: center;
   font-size: 12px;
   color: var(--text-secondary);
   font-weight: 500;
+}
+
+.required-mark {
+  color: var(--accent-danger);
+  margin-left: 2px;
 }
 
 .add-btn {
@@ -569,5 +691,39 @@ function toggleRule(rule) {
 
 .list-leave-active {
   position: absolute;
+}
+
+.error-fade-enter-active,
+.error-fade-leave-active {
+  transition: all 0.2s ease;
+}
+
+.error-fade-enter-from,
+.error-fade-leave-to {
+  opacity: 0;
+}
+
+@media (max-width: 768px) {
+  .rule-content {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  
+  .rule-arrow {
+    padding-top: 0;
+    transform: rotate(90deg);
+  }
+  
+  .rule-section {
+    min-width: auto;
+  }
+  
+  .form-row {
+    flex-direction: column;
+  }
+  
+  .form-group {
+    min-width: auto;
+  }
 }
 </style>
