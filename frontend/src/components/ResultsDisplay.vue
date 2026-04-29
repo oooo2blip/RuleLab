@@ -28,7 +28,7 @@
           <line x1="12" y1="16" x2="12.01" y2="16"/>
         </svg>
         <p>暂无执行记录</p>
-        <span>点击"开始运行"按钮执行规则</span>
+        <span>点击"执行规则"按钮执行规则</span>
       </div>
 
       <div v-else class="history-container">
@@ -58,36 +58,147 @@
               :class="{ 
                 'is-latest': isLatest(index),
                 'has-changes': hasChanges(record),
-                'no-changes': !hasChanges(record),
+                'rule-disabled': record.ruleEnabled === false,
                 'is-new': isNewItem(record.roundNumber)
               }"
             >
               <div class="item-step">
-                <span class="step-badge">
-                  <svg v-if="record.ruleTriggered && record.variableChanges.length > 0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="20 6 9 17 4 12"/>
-                  </svg>
-                  <svg v-else-if="record.ruleTriggered" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                  </svg>
-                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="18" y1="6" x2="6" y2="18"/>
-                    <line x1="6" y1="6" x2="18" y2="18"/>
-                  </svg>
-                </span>
-                <span class="step-number">第 {{ record.roundNumber }} 步</span>
+                <div class="step-icon-wrapper">
+                  <span class="step-badge" :class="getStepBadgeClass(record)">
+                    <svg v-if="record.ruleEnabled === false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+                      <line x1="1" y1="1" x2="23" y2="23"/>
+                    </svg>
+                    <svg v-else-if="record.conditionResult === true && record.variableChanges.length > 0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                    <svg v-else-if="record.conditionResult === true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                    <svg v-else-if="record.conditionResult === false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <line x1="18" y1="6" x2="6" y2="18"/>
+                      <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                    <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"/>
+                      <line x1="12" y1="8" x2="12" y2="12"/>
+                      <line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
+                  </span>
+                </div>
+                <div class="step-info">
+                  <span class="step-number">第 {{ record.roundNumber }} 步</span>
+                  <span v-if="record.ruleOrderIndex !== null && record.ruleOrderIndex !== undefined" class="rule-index">
+                    规则 #{{ record.ruleOrderIndex + 1 }}
+                  </span>
+                </div>
               </div>
               
               <div class="item-content">
-                <div v-if="record.triggeredRuleId" class="rule-info">
-                  <span class="rule-label">执行规则:</span>
-                  <span class="rule-id-badge">#{{ record.triggeredRuleId }}</span>
-                  <span v-if="record.conditionVariable" class="condition-var">
-                    IF {{ record.conditionVariable }}
-                  </span>
-                  <span v-if="record.actionTargetVariable" class="action-var">
-                    → {{ record.actionTargetVariable }}
-                  </span>
+                <div v-if="record.conditionExpression || record.actionExpression" class="rule-detail">
+                  <div class="condition-section">
+                    <div class="section-header">
+                      <span class="section-label">条件</span>
+                      <span 
+                        v-if="record.ruleEnabled === false" 
+                        class="result-badge disabled"
+                      >
+                        已禁用
+                      </span>
+                      <span 
+                        v-else-if="record.conditionResult === true" 
+                        class="result-badge success"
+                      >
+                        ✓ 成立
+                      </span>
+                      <span 
+                        v-else-if="record.conditionResult === false" 
+                        class="result-badge failed"
+                      >
+                        ✗ 不成立
+                      </span>
+                    </div>
+                    <div v-if="record.conditionExpression" class="expression-line">
+                      <code class="condition-expression">{{ record.conditionExpression }}</code>
+                    </div>
+                    <div v-if="record.conditionVariable !== undefined" class="variable-values">
+                      <div class="value-item">
+                        <span class="value-label">条件变量:</span>
+                        <span class="var-name-badge">{{ record.conditionVariable }}</span>
+                        <span class="eq-symbol">=</span>
+                        <span class="current-value">{{ record.conditionVariableValue }}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="arrow-divider">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <line x1="12" y1="5" x2="12" y2="19"/>
+                      <polyline points="19 12 12 19 5 12"/>
+                    </svg>
+                  </div>
+
+                  <div class="action-section">
+                    <div class="section-header">
+                      <span class="section-label">行为</span>
+                      <span 
+                        v-if="record.ruleEnabled === false" 
+                        class="result-badge skipped"
+                      >
+                        跳过
+                      </span>
+                      <span 
+                        v-else-if="record.variableChanges.length > 0" 
+                        class="result-badge changed"
+                      >
+                        已执行
+                      </span>
+                      <span 
+                        v-else-if="record.conditionResult === true" 
+                        class="result-badge no-change"
+                      >
+                        无变化
+                      </span>
+                      <span 
+                        v-else-if="record.conditionResult === false" 
+                        class="result-badge skipped"
+                      >
+                        未执行
+                      </span>
+                    </div>
+                    <div v-if="record.actionExpression" class="expression-line">
+                      <code class="action-expression">{{ record.actionExpression }}</code>
+                    </div>
+                    <div v-if="record.actionTargetVariable !== undefined" class="variable-values">
+                      <div class="value-item">
+                        <span class="value-label">目标变量:</span>
+                        <span class="var-name-badge">{{ record.actionTargetVariable }}</span>
+                      </div>
+                      <div v-if="record.actionTargetValueBefore !== undefined" class="value-item change-flow">
+                        <div class="flow-item">
+                          <span class="flow-label">执行前:</span>
+                          <span class="value-before">{{ record.actionTargetValueBefore }}</span>
+                        </div>
+                        <svg class="flow-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <line x1="5" y1="12" x2="19" y2="12"/>
+                          <polyline points="12 5 19 12 12 19"/>
+                        </svg>
+                        <div class="flow-item">
+                          <span class="flow-label">执行后:</span>
+                          <span class="value-after" :class="{ 'has-changed': hasValueChanged(record) }">
+                            {{ record.actionTargetValueAfter }}
+                          </span>
+                        </div>
+                        <span 
+                          v-if="hasValueChanged(record)"
+                          class="delta-badge"
+                          :class="{ 'delta-positive': getDelta(record) > 0, 'delta-negative': getDelta(record) < 0 }"
+                        >
+                          {{ getDelta(record) > 0 ? '+' : '' }}{{ getDelta(record) }}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 
                 <div v-if="record.variableChanges && record.variableChanges.length > 0" class="variable-changes">
@@ -118,21 +229,6 @@
                       </div>
                     </div>
                   </div>
-                </div>
-                
-                <div v-else-if="record.ruleTriggered" class="no-change-indicator">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                  </svg>
-                  规则触发，但变量值未变化
-                </div>
-
-                <div v-else class="no-trigger-indicator">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="18" y1="6" x2="6" y2="18"/>
-                    <line x1="6" y1="6" x2="18" y2="18"/>
-                  </svg>
-                  规则条件不满足，跳过
                 </div>
               </div>
               
@@ -226,6 +322,17 @@ function hasChanges(record) {
   return record.variableChanges && record.variableChanges.length > 0
 }
 
+function hasValueChanged(record) {
+  return record.actionTargetValueBefore !== undefined && 
+         record.actionTargetValueAfter !== undefined && 
+         record.actionTargetValueBefore !== record.actionTargetValueAfter
+}
+
+function getDelta(record) {
+  if (!hasValueChanged(record)) return 0
+  return record.actionTargetValueAfter - record.actionTargetValueBefore
+}
+
 function isNewItem(roundNumber) {
   return newRoundNumbers.value.has(roundNumber)
 }
@@ -243,6 +350,14 @@ function triggerVariableFlash(name) {
   setTimeout(() => {
     flashingVariables.value.delete(name)
   }, 800)
+}
+
+function getStepBadgeClass(record) {
+  if (record.ruleEnabled === false) return 'disabled'
+  if (record.conditionResult === true && record.variableChanges.length > 0) return 'success'
+  if (record.conditionResult === true) return 'triggered'
+  if (record.conditionResult === false) return 'failed'
+  return ''
 }
 </script>
 
@@ -426,11 +541,11 @@ function triggerVariableFlash(name) {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 16px;
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
   border-radius: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   transition: all 0.2s ease;
 }
 
@@ -447,9 +562,9 @@ function triggerVariableFlash(name) {
   border-left: 3px solid var(--accent-success);
 }
 
-.history-item.no-changes {
+.history-item.rule-disabled {
+  opacity: 0.6;
   border-left: 3px solid var(--text-secondary);
-  opacity: 0.7;
 }
 
 .history-item.is-new {
@@ -460,43 +575,81 @@ function triggerVariableFlash(name) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   flex-shrink: 0;
+  min-width: 60px;
+}
+
+.step-icon-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .step-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
+  border: 2px solid var(--border-color);
   border-radius: 50%;
   color: var(--text-secondary);
   transition: all 0.3s ease;
 }
 
-.history-item.has-changes .step-badge {
+.step-badge.success {
   background: rgba(63, 185, 80, 0.1);
   border-color: var(--accent-success);
   color: var(--accent-success);
 }
 
-.history-item.no-changes .step-badge {
+.step-badge.triggered {
+  background: rgba(210, 153, 34, 0.1);
+  border-color: var(--accent-warning);
+  color: var(--accent-warning);
+}
+
+.step-badge.failed {
+  background: rgba(248, 81, 73, 0.1);
+  border-color: var(--accent-danger);
+  color: var(--accent-danger);
+}
+
+.step-badge.disabled {
+  background: rgba(127, 127, 127, 0.1);
+  border-color: var(--text-secondary);
   color: var(--text-secondary);
 }
 
 .step-badge svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
+}
+
+.step-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
 }
 
 .step-number {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.rule-index {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--accent-primary);
+  background: rgba(88, 166, 255, 0.1);
+  padding: 1px 6px;
+  border-radius: 3px;
 }
 
 .item-content {
@@ -504,45 +657,234 @@ function triggerVariableFlash(name) {
   min-width: 0;
 }
 
-.rule-info {
+.rule-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.condition-section, .action-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section-header {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
 }
 
-.rule-label {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.rule-id-badge {
-  font-family: var(--font-mono);
+.section-label {
   font-size: 11px;
   font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  background: var(--bg-secondary);
   padding: 2px 8px;
-  background: rgba(88, 166, 255, 0.1);
-  border: 1px solid rgba(88, 166, 255, 0.3);
-  border-radius: 4px;
-  color: var(--accent-primary);
+  border-radius: 3px;
 }
 
-.condition-var, .action-var {
+.result-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 4px;
+}
+
+.result-badge.success {
+  background: rgba(63, 185, 80, 0.1);
+  color: var(--accent-success);
+  border: 1px solid var(--accent-success);
+}
+
+.result-badge.failed {
+  background: rgba(248, 81, 73, 0.1);
+  color: var(--accent-danger);
+  border: 1px solid var(--accent-danger);
+}
+
+.result-badge.changed {
+  background: rgba(63, 185, 80, 0.1);
+  color: var(--accent-success);
+  border: 1px solid var(--accent-success);
+}
+
+.result-badge.no-change {
+  background: rgba(210, 153, 34, 0.1);
+  color: var(--accent-warning);
+  border: 1px solid var(--accent-warning);
+}
+
+.result-badge.skipped {
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.result-badge.disabled {
+  background: rgba(127, 127, 127, 0.1);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.expression-line {
+  display: flex;
+  align-items: center;
+}
+
+.condition-expression, .action-expression {
   font-family: var(--font-mono);
+  font-size: 13px;
+  background: var(--bg-secondary);
+  padding: 8px 12px;
+  border-radius: 6px;
+  border-left: 3px solid var(--accent-primary);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.action-expression {
+  border-left-color: var(--accent-success);
+}
+
+.variable-values {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-radius: 6px;
+}
+
+.value-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.value-item.change-flow {
+  gap: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-color);
+}
+
+.value-label {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.var-name-badge {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--accent-primary);
+  background: rgba(88, 166, 255, 0.1);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.eq-symbol {
+  color: var(--text-secondary);
+}
+
+.current-value {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.flow-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flow-label {
   font-size: 11px;
   color: var(--text-secondary);
+}
+
+.value-before {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.value-after {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  padding: 2px 8px;
+  border-radius: 4px;
+  transition: all 0.3s ease;
+}
+
+.value-after.has-changed {
+  color: var(--accent-success);
+  background: rgba(63, 185, 80, 0.1);
+}
+
+.flow-arrow {
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+}
+
+.delta-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.delta-badge.delta-positive {
+  color: var(--accent-success);
+  background: rgba(63, 185, 80, 0.1);
+}
+
+.delta-badge.delta-negative {
+  color: var(--accent-danger);
+  background: rgba(248, 81, 73, 0.1);
+}
+
+.arrow-divider {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+  color: var(--text-secondary);
+}
+
+.arrow-divider svg {
+  width: 16px;
+  height: 16px;
+  opacity: 0.5;
 }
 
 .variable-changes {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
 }
 
 .changes-label {
   font-size: 11px;
   color: var(--text-secondary);
+  font-weight: 600;
 }
 
 .change-list {
@@ -608,21 +950,6 @@ function triggerVariableFlash(name) {
 .change-delta.negative {
   color: var(--accent-danger);
   background: rgba(248, 81, 73, 0.1);
-}
-
-.no-change-indicator,
-.no-trigger-indicator {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.no-change-indicator svg,
-.no-trigger-indicator svg {
-  width: 14px;
-  height: 14px;
 }
 
 .item-status {
