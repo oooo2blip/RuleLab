@@ -7,6 +7,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/execution")
 @RequiredArgsConstructor
@@ -17,8 +19,16 @@ public class ExecutionController {
 
     @PostMapping("/start")
     public ResponseEntity<RuleEngineState> startExecution(@RequestBody ExecutionStartRequest request) {
-        int initialValue = request.getInitialValue() != null ? request.getInitialValue() : 1;
-        RuleEngineState state = executionService.startExecution(initialValue);
+        RuleEngineState state;
+        
+        if (request.getInitialVariables() != null && !request.getInitialVariables().isEmpty()) {
+            boolean multiRound = request.getMultiRound() != null ? request.getMultiRound() : false;
+            state = executionService.startExecution(request.getInitialVariables(), multiRound);
+        } else {
+            int initialValue = request.getInitialValue() != null ? request.getInitialValue() : 1;
+            state = executionService.startExecution(initialValue);
+        }
+        
         return ResponseEntity.ok(state);
     }
 

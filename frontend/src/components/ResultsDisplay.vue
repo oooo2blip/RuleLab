@@ -9,9 +9,9 @@
           <line x1="16" y1="17" x2="8" y2="17"/>
           <polyline points="10 9 9 9 8 9"/>
         </svg>
-        <span>运行结果</span>
-        <span v-if="executionHistory.length > 0" class="round-count">
-          {{ executionHistory.length }} 轮
+        <span>执行日志</span>
+        <span v-if="executionHistory.length > 0" class="step-count">
+          {{ executionHistory.length }} 步
         </span>
       </div>
       <div v-if="isRunning" class="running-indicator">
@@ -27,30 +27,25 @@
           <line x1="12" y1="8" x2="12" y2="12"/>
           <line x1="12" y1="16" x2="12.01" y2="16"/>
         </svg>
-        <p>暂无运行记录</p>
+        <p>暂无执行记录</p>
         <span>点击"开始运行"按钮执行规则</span>
       </div>
 
       <div v-else class="history-container">
-        <div class="history-summary">
-          <div class="summary-item">
-            <span class="summary-label">初始值</span>
-            <span class="summary-value">{{ initialValue }}</span>
-          </div>
-          <div class="summary-arrow">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="5" y1="12" x2="19" y2="12"/>
-              <polyline points="12 5 19 12 12 19"/>
-            </svg>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">最终值</span>
-            <span class="summary-value final">{{ finalValue }}</span>
-          </div>
-          <div class="summary-arrow">
-            <span class="delta" :class="{ positive: delta > 0, negative: delta < 0 }">
-              {{ delta > 0 ? '+' : '' }}{{ delta }}
-            </span>
+        <div class="variables-summary">
+          <div class="summary-title">变量状态</div>
+          <div class="summary-variables">
+            <div 
+              v-for="(value, name) in currentVariables" 
+              :key="name" 
+              class="summary-var"
+              :class="{ 'is-changing': isVariableChanging(name) }"
+            >
+              <span class="var-name">{{ name }}</span>
+              <span class="var-value" :class="{ 'is-flashing': isVariableFlashing(name) }">
+                {{ value }}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -62,51 +57,82 @@
               class="history-item"
               :class="{ 
                 'is-latest': isLatest(index),
-                'has-change': hasChange(record),
-                'no-change': !hasChange(record),
+                'has-changes': hasChanges(record),
+                'no-changes': !hasChanges(record),
                 'is-new': isNewItem(record.roundNumber)
               }"
             >
-              <div class="item-round">
-                <span class="round-badge">
-                  #{{ record.roundNumber }}
+              <div class="item-step">
+                <span class="step-badge">
+                  <svg v-if="record.ruleTriggered && record.variableChanges.length > 0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="20 6 9 17 4 12"/>
+                  </svg>
+                  <svg v-else-if="record.ruleTriggered" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                  </svg>
+                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                  </svg>
                 </span>
+                <span class="step-number">第 {{ record.roundNumber }} 步</span>
               </div>
               
               <div class="item-content">
-                <div class="value-flow">
-                  <span class="value before">{{ record.stateBefore }}</span>
-                  <span class="arrow">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <line x1="5" y1="12" x2="19" y2="12"/>
-                      <polyline points="12 5 19 12 12 19"/>
-                    </svg>
+                <div v-if="record.triggeredRuleId" class="rule-info">
+                  <span class="rule-label">执行规则:</span>
+                  <span class="rule-id-badge">#{{ record.triggeredRuleId }}</span>
+                  <span v-if="record.conditionVariable" class="condition-var">
+                    IF {{ record.conditionVariable }}
                   </span>
-                  <span class="value after" :class="{ changed: hasChange(record) }">
-                    {{ record.stateAfter }}
+                  <span v-if="record.actionTargetVariable" class="action-var">
+                    → {{ record.actionTargetVariable }}
                   </span>
                 </div>
                 
-                <div v-if="hasChange(record)" class="triggered-rules">
-                  <span class="rules-label">触发规则:</span>
-                  <div class="rule-tags">
-                    <span 
-                      v-for="ruleId in record.triggeredRuleIds" 
-                      :key="ruleId"
-                      class="rule-tag"
+                <div v-if="record.variableChanges && record.variableChanges.length > 0" class="variable-changes">
+                  <span class="changes-label">变量变化:</span>
+                  <div class="change-list">
+                    <div 
+                      v-for="change in record.variableChanges" 
+                      :key="change.variableName"
+                      class="change-item"
                     >
-                      #{{ ruleId }}
-                    </span>
+                      <span class="change-var">{{ change.variableName }}</span>
+                      <div class="change-flow">
+                        <span class="change-before">{{ change.valueBefore }}</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <line x1="5" y1="12" x2="19" y2="12"/>
+                          <polyline points="12 5 19 12 12 19"/>
+                        </svg>
+                        <span class="change-after">{{ change.valueAfter }}</span>
+                        <span 
+                          class="change-delta"
+                          :class="{ 
+                            positive: change.valueAfter - change.valueBefore > 0,
+                            negative: change.valueAfter - change.valueBefore < 0
+                          }"
+                        >
+                          ({{ change.valueAfter - change.valueBefore > 0 ? '+' : '' }}{{ change.valueAfter - change.valueBefore }})
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
                 
-                <div v-else class="no-change-indicator">
+                <div v-else-if="record.ruleTriggered" class="no-change-indicator">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="12" cy="12" r="10"/>
-                    <line x1="12" y1="8" x2="12" y2="12"/>
-                    <line x1="12" y1="16" x2="12.01" y2="16"/>
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                   </svg>
-                  无变化，停止执行
+                  规则触发，但变量值未变化
+                </div>
+
+                <div v-else class="no-trigger-indicator">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                  </svg>
+                  规则条件不满足，跳过
                 </div>
               </div>
               
@@ -138,6 +164,14 @@ const props = defineProps({
     type: Array,
     default: () => []
   },
+  currentVariables: {
+    type: Object,
+    default: () => ({})
+  },
+  variablesBefore: {
+    type: Object,
+    default: () => ({})
+  },
   isRunning: {
     type: Boolean,
     default: false
@@ -147,43 +181,30 @@ const props = defineProps({
 const historyListRef = ref(null)
 const newRoundNumbers = ref(new Set())
 const prevHistoryLength = ref(0)
-
-const initialValue = computed(() => {
-  if (props.executionHistory.length === 0) return 0
-  return props.executionHistory[0].stateBefore
-})
-
-const finalValue = computed(() => {
-  if (props.executionHistory.length === 0) return 0
-  return props.executionHistory[props.executionHistory.length - 1].stateAfter
-})
-
-const delta = computed(() => {
-  return finalValue.value - initialValue.value
-})
-
-function isLatest(index) {
-  return index === props.executionHistory.length - 1
-}
-
-function hasChange(record) {
-  return record.stateBefore !== record.stateAfter
-}
-
-function isNewItem(roundNumber) {
-  return newRoundNumbers.value.has(roundNumber)
-}
+const flashingVariables = ref(new Set())
+const changingVariables = ref(new Set())
 
 watch(() => props.executionHistory.length, (newLength, oldLength) => {
   if (newLength > oldLength) {
     const newRecords = props.executionHistory.slice(oldLength)
     newRecords.forEach(record => {
       newRoundNumbers.value.add(record.roundNumber)
+      if (record.variableChanges) {
+        record.variableChanges.forEach(change => {
+          triggerVariableFlash(change.variableName)
+          changingVariables.value.add(change.variableName)
+        })
+      }
     })
     
     setTimeout(() => {
       newRecords.forEach(record => {
         newRoundNumbers.value.delete(record.roundNumber)
+        if (record.variableChanges) {
+          record.variableChanges.forEach(change => {
+            changingVariables.value.delete(change.variableName)
+          })
+        }
       })
     }, 800)
   }
@@ -196,6 +217,33 @@ watch(() => props.executionHistory, async () => {
     historyListRef.value.scrollTop = historyListRef.value.scrollHeight
   }
 }, { deep: true })
+
+function isLatest(index) {
+  return index === props.executionHistory.length - 1
+}
+
+function hasChanges(record) {
+  return record.variableChanges && record.variableChanges.length > 0
+}
+
+function isNewItem(roundNumber) {
+  return newRoundNumbers.value.has(roundNumber)
+}
+
+function isVariableFlashing(name) {
+  return flashingVariables.value.has(name)
+}
+
+function isVariableChanging(name) {
+  return changingVariables.value.has(name)
+}
+
+function triggerVariableFlash(name) {
+  flashingVariables.value.add(name)
+  setTimeout(() => {
+    flashingVariables.value.delete(name)
+  }, 800)
+}
 </script>
 
 <style scoped>
@@ -235,7 +283,7 @@ watch(() => props.executionHistory, async () => {
   color: var(--accent-primary);
 }
 
-.round-count {
+.step-count {
   margin-left: 8px;
   font-size: 12px;
   font-weight: 400;
@@ -306,70 +354,65 @@ watch(() => props.executionHistory, async () => {
   min-height: 0;
 }
 
-.history-summary {
+.variables-summary {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 12px;
   padding: 16px 20px;
   background: var(--bg-tertiary);
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
 }
 
-.summary-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.summary-label {
-  font-size: 11px;
+.summary-title {
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
-.summary-value {
-  font-family: var(--font-mono);
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--text-primary);
+.summary-variables {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.summary-value.final {
-  color: var(--accent-success);
-}
-
-.summary-arrow {
+.summary-var {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  transition: all 0.3s ease;
 }
 
-.summary-arrow svg {
-  width: 20px;
-  height: 20px;
+.summary-var.is-changing {
+  border-color: var(--accent-primary);
+  background: rgba(88, 166, 255, 0.05);
+}
+
+.var-name {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
   color: var(--text-secondary);
 }
 
-.delta {
+.var-value {
   font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  transition: all 0.3s ease;
 }
 
-.delta.positive {
+.var-value.is-flashing {
+  animation: value-flash 0.8s ease;
   color: var(--accent-success);
-  background: rgba(63, 185, 80, 0.1);
-}
-
-.delta.negative {
-  color: var(--accent-danger);
-  background: rgba(248, 81, 73, 0.1);
 }
 
 .history-list {
@@ -400,35 +443,60 @@ watch(() => props.executionHistory, async () => {
   background: rgba(88, 166, 255, 0.05);
 }
 
-.history-item.has-change {
+.history-item.has-changes {
   border-left: 3px solid var(--accent-success);
 }
 
-.history-item.no-change {
+.history-item.no-changes {
   border-left: 3px solid var(--text-secondary);
-  opacity: 0.8;
+  opacity: 0.7;
 }
 
 .history-item.is-new {
   animation: fadeInSlide 0.6s ease-out;
 }
 
-.item-round {
+.item-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
 }
 
-.round-badge {
+.step-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 8px;
+  width: 28px;
+  height: 28px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 50%;
+  color: var(--text-secondary);
+  transition: all 0.3s ease;
+}
+
+.history-item.has-changes .step-badge {
+  background: rgba(63, 185, 80, 0.1);
+  border-color: var(--accent-success);
+  color: var(--accent-success);
+}
+
+.history-item.no-changes .step-badge {
+  color: var(--text-secondary);
+}
+
+.step-badge svg {
+  width: 16px;
+  height: 16px;
+}
+
+.step-number {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
-  color: var(--accent-primary);
-  background: rgba(88, 166, 255, 0.1);
-  border: 1px solid rgba(88, 166, 255, 0.3);
-  border-radius: 4px;
+  color: var(--text-secondary);
 }
 
 .item-content {
@@ -436,66 +504,114 @@ watch(() => props.executionHistory, async () => {
   min-width: 0;
 }
 
-.value-flow {
+.rule-info {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 8px;
 }
 
-.value {
-  font-family: var(--font-mono);
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.value.after.changed {
-  color: var(--accent-success);
-}
-
-.arrow {
-  display: flex;
-  align-items: center;
-  color: var(--text-secondary);
-}
-
-.arrow svg {
-  width: 16px;
-  height: 16px;
-}
-
-.triggered-rules {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.rules-label {
+.rule-label {
   font-size: 11px;
   color: var(--text-secondary);
 }
 
-.rule-tags {
+.rule-id-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  background: rgba(88, 166, 255, 0.1);
+  border: 1px solid rgba(88, 166, 255, 0.3);
+  border-radius: 4px;
+  color: var(--accent-primary);
+}
+
+.condition-var, .action-var {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.variable-changes {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.changes-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.change-list {
+  display: flex;
+  flex-direction: column;
   gap: 4px;
 }
 
-.rule-tag {
-  display: inline-flex;
+.change-item {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 2px 6px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--accent-warning);
-  background: rgba(210, 153, 34, 0.1);
-  border: 1px solid rgba(210, 153, 34, 0.3);
-  border-radius: 3px;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border-radius: 4px;
 }
 
-.no-change-indicator {
+.change-var {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-primary);
+  min-width: 60px;
+}
+
+.change-flow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+}
+
+.change-before {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.change-flow svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+
+.change-after {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-success);
+}
+
+.change-delta {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  margin-left: 4px;
+}
+
+.change-delta.positive {
+  color: var(--accent-success);
+  background: rgba(63, 185, 80, 0.1);
+}
+
+.change-delta.negative {
+  color: var(--accent-danger);
+  background: rgba(248, 81, 73, 0.1);
+}
+
+.no-change-indicator,
+.no-trigger-indicator {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -503,7 +619,8 @@ watch(() => props.executionHistory, async () => {
   color: var(--text-secondary);
 }
 
-.no-change-indicator svg {
+.no-change-indicator svg,
+.no-trigger-indicator svg {
   width: 14px;
   height: 14px;
 }
@@ -551,6 +668,21 @@ watch(() => props.executionHistory, async () => {
 .fade-in-leave-to {
   opacity: 0;
   transform: translateX(-20px);
+}
+
+@keyframes value-flash {
+  0% {
+    color: var(--text-primary);
+    transform: scale(1);
+  }
+  50% {
+    color: var(--accent-success);
+    transform: scale(1.2);
+  }
+  100% {
+    color: var(--accent-success);
+    transform: scale(1);
+  }
 }
 
 @keyframes fadeInSlide {

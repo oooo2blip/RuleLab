@@ -26,29 +26,50 @@
       <div class="main-left">
         <RuleEditor 
           :rules="rules"
+          :variables="variables"
+          :execution-history="executionHistory"
           @add-rule="handleAddRule"
           @delete-rule="handleDeleteRule"
           @update-rule="handleUpdateRule"
+          @move-rule-up="handleMoveRuleUp"
+          @move-rule-down="handleMoveRuleDown"
           :disabled="isRunning"
         />
       </div>
 
       <div class="main-right">
-        <ControlPanel 
-          :initial-value="initialValue"
-          :is-running="isRunning"
-          :current-state="currentState"
-          :has-network-error="hasNetworkError"
-          @update-initial-value="handleUpdateInitialValue"
-          @start-execution="handleStartExecution"
-          @reset-execution="handleResetExecution"
-          @retry-connection="handleRetryConnection"
-        />
-        
-        <ResultsDisplay 
-          :execution-history="executionHistory"
-          :is-running="isRunning"
-        />
+        <div class="right-section controls-section">
+          <div class="panel-group">
+            <ControlPanel 
+              :variables="variables"
+              :is-running="isRunning"
+              :current-variables="currentVariables"
+              :has-network-error="hasNetworkError"
+              @start-execution="handleStartExecution"
+              @reset-execution="handleResetExecution"
+              @retry-connection="handleRetryConnection"
+            />
+          </div>
+        </div>
+
+        <div class="right-section variables-section">
+          <VariableManager
+            :variables="variables"
+            :current-variables="currentVariables"
+            @add-variable="handleAddVariable"
+            @delete-variable="handleDeleteVariable"
+            @update-variable="handleUpdateVariable"
+            :disabled="isRunning"
+          />
+        </div>
+
+        <div class="right-section results-section">
+          <ResultsDisplay 
+            :execution-history="executionHistory"
+            :current-variables="currentVariables"
+            :is-running="isRunning"
+          />
+        </div>
       </div>
     </main>
 
@@ -111,20 +132,27 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import RuleEditor from './components/RuleEditor.vue'
 import ControlPanel from './components/ControlPanel.vue'
 import ResultsDisplay from './components/ResultsDisplay.vue'
+import VariableManager from './components/VariableManager.vue'
 import { 
   getRules, 
   createRule, 
   deleteRule, 
   updateRule,
-  startExecution,
+  moveRuleUp,
+  moveRuleDown,
+  getVariables,
+  createVariable,
+  deleteVariable as deleteVariableApi,
+  updateVariable as updateVariableApi,
+  startExecutionWithVariables,
   resetExecution,
   getExecutionState
 } from './api'
 
 const rules = ref([])
-const initialValue = ref(1)
+const variables = ref([])
 const isRunning = ref(false)
-const currentState = ref(1)
+const currentVariables = ref({})
 const executionHistory = ref([])
 
 const hasNetworkError = ref(false)
@@ -189,6 +217,18 @@ const fetchRules = async () => {
   }
 }
 
+const fetchVariables = async () => {
+  try {
+    const response = await getVariables()
+    variables.value = response.data
+    hasNetworkError.value = false
+    return true
+  } catch (error) {
+    console.error('Failed to fetch variables:', error)
+    return false
+  }
+}
+
 const fetchExecutionState = async () => {
   try {
     const response = await getExecutionState()
@@ -196,14 +236,14 @@ const fetchExecutionState = async () => {
     
     if (!isRunning.value) {
       isRunning.value = state.isRunning
-      currentState.value = state.currentState
-      executionHistory.value = state.executionHistory
+      currentVariables.value = state.currentVariables || {}
+      executionHistory.value = state.executionHistory || []
     } else {
       isRunning.value = state.isRunning
-      currentState.value = state.currentState
+      currentVariables.value = state.currentVariables || {}
       
       const existingRoundNumbers = new Set(executionHistory.value.map(r => r.roundNumber))
-      const newRecords = state.executionHistory.filter(r => !existingRoundNumbers.has(r.roundNumber))
+      const newRecords = (state.executionHistory || []).filter(r => !existingRoundNumbers.has(r.roundNumber))
       
       if (newRecords.length > 0) {
         executionHistory.value = [...executionHistory.value, ...newRecords]
@@ -249,8 +289,58 @@ const handleUpdateRule = async (id, rule) => {
   }
 }
 
-const handleUpdateInitialValue = (value) => {
-  initialValue.value = value
+const handleMoveRuleUp = async (id) => {
+  try {
+    await moveRuleUp(id)
+    await fetchRules()
+  } catch (error) {
+    console.error('Failed to move rule up:', error)
+  }
+}
+
+const handleMoveRuleDown = async (id) => {
+  try {
+    await moveRuleDown(id)
+    await fetchRules()
+  } catch (error) {
+    console.error('Failed to move rule down:', error)
+  }
+}
+
+const handleAddVariable = async (variable) => {
+  try {
+    await createVariable(variable)
+    await fetchVariables()
+    showToast('变量添加成功', 'success')
+  } catch (error) {
+    console.error('Failed to add variable:', error)
+    if (error.response && error.response.status === 400) {
+      showToast('变量名已存在', 'error')
+    } else {
+      showToast('变量添加失败', 'error')
+    }
+  }
+}
+
+const handleDeleteVariable = async (id) => {
+  try {
+    await deleteVariableApi(id)
+    await fetchVariables()
+    await fetchRules()
+    showToast('变量删除成功', 'success')
+  } catch (error) {
+    console.error('Failed to delete variable:', error)
+    showToast('变量删除失败（主变量不可删除）', 'error')
+  }
+}
+
+const handleUpdateVariable = async (id, variable) => {
+  try {
+    await updateVariableApi(id, variable)
+    await fetchVariables()
+  } catch (error) {
+    console.error('Failed to update variable:', error)
+  }
 }
 
 const handleStartExecution = async () => {
@@ -265,14 +355,19 @@ const handleStartExecution = async () => {
     return
   }
   
+  const initialVariables = {}
+  for (const variable of variables.value) {
+    initialVariables[variable.name] = variable.initialValue != null ? variable.initialValue : 0
+  }
+  
   isRunning.value = true
   executionHistory.value = []
-  currentState.value = initialValue.value
+  currentVariables.value = { ...initialVariables }
   
   startPolling()
   
   try {
-    await startExecution(initialValue.value)
+    await startExecutionWithVariables(initialVariables, false)
   } catch (error) {
     console.error('Failed to start execution:', error)
     showToast('启动执行失败', 'error')
@@ -298,9 +393,10 @@ const handleRetryConnection = async () => {
   closeNetworkErrorModal()
   
   const rulesSuccess = await fetchRules()
+  const varsSuccess = await fetchVariables()
   const stateSuccess = await fetchExecutionState()
   
-  if (rulesSuccess && stateSuccess) {
+  if (rulesSuccess && varsSuccess && stateSuccess) {
     hasNetworkError.value = false
     showToast('连接恢复成功', 'success')
   } else {
@@ -320,7 +416,7 @@ const startPolling = () => {
     if (!isRunning.value) {
       stopPolling()
     }
-  }, 500)
+  }, 300)
 }
 
 const stopPolling = () => {
@@ -332,9 +428,10 @@ const stopPolling = () => {
 
 onMounted(async () => {
   const rulesSuccess = await fetchRules()
+  const varsSuccess = await fetchVariables()
   const stateSuccess = await fetchExecutionState()
   
-  if (!rulesSuccess || !stateSuccess) {
+  if (!rulesSuccess || !varsSuccess || !stateSuccess) {
     showNetworkError('连接失败')
   }
 })
@@ -364,6 +461,7 @@ onUnmounted(() => {
   padding: 16px 24px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
 }
 
 .header-left {
@@ -470,14 +568,39 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  min-height: 0;
 }
 
 .main-right {
-  width: 480px;
+  width: 420px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
+  min-height: 0;
+}
+
+.right-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.controls-section {
+  flex-shrink: 0;
+}
+
+.variables-section {
+  flex: 1;
+  min-height: 0;
+}
+
+.results-section {
+  flex: 2;
+  min-height: 0;
+}
+
+.panel-group {
+  width: 100%;
 }
 
 .toast-container {
@@ -645,6 +768,7 @@ onUnmounted(() => {
   .app-main {
     flex-direction: column;
     padding: 16px;
+    overflow-y: auto;
   }
 
   .main-right {
