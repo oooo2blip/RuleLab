@@ -22,38 +22,44 @@ public class RuleEngine {
         log.info("Starting rule engine with initial variables: {}", initialVariables);
 
         for (Rule rule : rules) {
-            if (rule.getEnabled() != null && !rule.getEnabled()) {
-                log.debug("Rule {} is disabled, skipping", rule.getId());
-                continue;
-            }
-
             stepNumber++;
             Map<String, Integer> variablesBefore = new LinkedHashMap<>(currentVariables);
+            
             String conditionVar = rule.getConditionVariable() != null ? rule.getConditionVariable() : "value";
             String actionTargetVar = rule.getActionTargetVariable() != null ? rule.getActionTargetVariable() : "value";
             
             Integer conditionValue = currentVariables.getOrDefault(conditionVar, 0);
-            boolean triggered = evaluateCondition(rule, conditionValue);
+            Integer targetValueBefore = currentVariables.getOrDefault(actionTargetVar, 0);
+            
+            boolean isEnabled = rule.getEnabled() != null ? rule.getEnabled() : true;
+            boolean triggered = false;
+            Integer targetValueAfter = targetValueBefore;
 
             List<VariableChangeDTO> changes = new ArrayList<>();
 
-            if (triggered) {
-                Integer originalValue = currentVariables.getOrDefault(actionTargetVar, 0);
-                Integer newValue = executeAction(rule, currentVariables);
-                
-                if (!originalValue.equals(newValue)) {
-                    currentVariables.put(actionTargetVar, newValue);
+            if (isEnabled) {
+                triggered = evaluateCondition(rule, conditionValue);
+
+                if (triggered) {
+                    targetValueAfter = executeAction(rule, currentVariables);
                     
-                    VariableChangeDTO change = new VariableChangeDTO();
-                    change.setVariableName(actionTargetVar);
-                    change.setValueBefore(originalValue);
-                    change.setValueAfter(newValue);
-                    changes.add(change);
-                    
-                    log.debug("Rule {} triggered: {} changed from {} to {}", 
-                            rule.getId(), actionTargetVar, originalValue, newValue);
+                    if (!targetValueBefore.equals(targetValueAfter)) {
+                        currentVariables.put(actionTargetVar, targetValueAfter);
+                        
+                        VariableChangeDTO change = new VariableChangeDTO();
+                        change.setVariableName(actionTargetVar);
+                        change.setValueBefore(targetValueBefore);
+                        change.setValueAfter(targetValueAfter);
+                        changes.add(change);
+                        
+                        log.debug("Rule {} triggered: {} changed from {} to {}", 
+                                rule.getId(), actionTargetVar, targetValueBefore, targetValueAfter);
+                    }
                 }
             }
+
+            String conditionExpr = buildConditionExpression(rule, conditionValue);
+            String actionExpr = buildActionExpression(rule);
 
             Map<String, Integer> variablesAfter = new LinkedHashMap<>(currentVariables);
 
@@ -61,18 +67,31 @@ public class RuleEngine {
                     .roundNumber(stepNumber)
                     .triggeredRuleId(rule.getId())
                     .triggeredRuleName("规则 #" + rule.getOrderIndex())
+                    .ruleOrderIndex(rule.getOrderIndex())
+                    .ruleEnabled(isEnabled)
+                    .conditionType(rule.getConditionType())
                     .conditionVariable(conditionVar)
+                    .conditionValue(rule.getConditionValue())
+                    .conditionVariableValue(conditionValue)
+                    .conditionExpression(conditionExpr)
+                    .conditionResult(isEnabled ? triggered : null)
+                    .actionType(rule.getActionType())
                     .actionTargetVariable(actionTargetVar)
+                    .actionSourceVariable(rule.getActionSourceVariable())
+                    .actionValue(rule.getActionValue())
+                    .actionExpression(actionExpr)
+                    .actionTargetValueBefore(targetValueBefore)
+                    .actionTargetValueAfter(targetValueAfter)
                     .variablesBefore(variablesBefore)
                     .variablesAfter(variablesAfter)
                     .variableChanges(changes)
-                    .ruleTriggered(triggered)
+                    .ruleTriggered(triggered && isEnabled)
                     .completed(false)
                     .build();
 
             results.add(result);
-            log.info("Step {}: Rule {} - triggered={}, changes={}", 
-                    stepNumber, rule.getId(), triggered, changes);
+            log.info("Step {}: Rule {} - enabled={}, triggered={}, condition={}, changes={}", 
+                    stepNumber, rule.getId(), isEnabled, triggered, conditionExpr, changes);
         }
 
         if (!results.isEmpty()) {
@@ -96,12 +115,13 @@ public class RuleEngine {
             boolean hasChanges = false;
 
             for (Rule rule : rules) {
-                if (rule.getEnabled() != null && !rule.getEnabled()) {
-                    continue;
-                }
-
                 String conditionVar = rule.getConditionVariable() != null ? rule.getConditionVariable() : "value";
                 String actionTargetVar = rule.getActionTargetVariable() != null ? rule.getActionTargetVariable() : "value";
+
+                boolean isEnabled = rule.getEnabled() != null ? rule.getEnabled() : true;
+                if (!isEnabled) {
+                    continue;
+                }
 
                 Integer conditionValue = currentVariables.getOrDefault(conditionVar, 0);
                 boolean triggered = evaluateCondition(rule, conditionValue);
@@ -210,6 +230,48 @@ public class RuleEngine {
                 log.warn("Unknown action type: {}", actionType);
                 yield currentValue;
             }
+        };
+    }
+
+    private String buildConditionExpression(Rule rule, Integer currentValue) {
+        String conditionType = rule.getConditionType();
+        Integer conditionValue = rule.getConditionValue();
+        String conditionVar = rule.getConditionVariable() != null ? rule.getConditionVariable() : "value";
+
+        return switch (conditionType) {
+            case "always" -> String.format("IF %s (总是执行)", conditionVar);
+            case "greater_than" -> String.format("IF %s > %d (当前=%d)", conditionVar, 
+                    conditionValue != null ? conditionValue : 0, currentValue);
+            case "less_than" -> String.format("IF %s < %d (当前=%d)", conditionVar, 
+                    conditionValue != null ? conditionValue : 0, currentValue);
+            case "equals" -> String.format("IF %s == %d (当前=%d)", conditionVar, 
+                    conditionValue != null ? conditionValue : 0, currentValue);
+            case "greater_than_or_equal" -> String.format("IF %s >= %d (当前=%d)", conditionVar, 
+                    conditionValue != null ? conditionValue : 0, currentValue);
+            case "less_than_or_equal" -> String.format("IF %s <= %d (当前=%d)", conditionVar, 
+                    conditionValue != null ? conditionValue : 0, currentValue);
+            case "even" -> String.format("IF %s %% 2 == 0 (当前=%d, 是偶数=%b)", conditionVar, 
+                    currentValue, currentValue % 2 == 0);
+            case "odd" -> String.format("IF %s %% 2 == 1 (当前=%d, 是奇数=%b)", conditionVar, 
+                    currentValue, currentValue % 2 != 0);
+            default -> String.format("IF %s (未知条件)", conditionVar);
+        };
+    }
+
+    private String buildActionExpression(Rule rule) {
+        String actionType = rule.getActionType();
+        Integer actionValue = rule.getActionValue();
+        String targetVar = rule.getActionTargetVariable() != null ? rule.getActionTargetVariable() : "value";
+        String sourceVar = rule.getActionSourceVariable();
+
+        return switch (actionType) {
+            case "add" -> String.format("THEN %s + %d", targetVar, actionValue != null ? actionValue : 0);
+            case "subtract" -> String.format("THEN %s - %d", targetVar, actionValue != null ? actionValue : 0);
+            case "multiply" -> String.format("THEN %s * %d", targetVar, actionValue != null ? actionValue : 0);
+            case "divide" -> String.format("THEN %s / %d", targetVar, actionValue != null ? actionValue : 0);
+            case "set" -> String.format("THEN %s = %d", targetVar, actionValue != null ? actionValue : 0);
+            case "copy" -> String.format("THEN %s = %s", targetVar, sourceVar != null ? sourceVar : "?");
+            default -> String.format("THEN %s (未知行为)", targetVar);
         };
     }
 }
