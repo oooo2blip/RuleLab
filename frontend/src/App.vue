@@ -43,9 +43,12 @@
             <ControlPanel 
               :variables="variables"
               :is-running="isRunning"
+              :is-batch-running="isBatchRunning"
               :current-variables="currentVariables"
               :has-network-error="hasNetworkError"
+              :batch-results="batchResults"
               @start-execution="handleStartExecution"
+              @start-batch-execution="handleStartBatchExecution"
               @reset-execution="handleResetExecution"
               @retry-connection="handleRetryConnection"
             />
@@ -146,14 +149,17 @@ import {
   updateVariable as updateVariableApi,
   startExecutionWithVariables,
   resetExecution,
-  getExecutionState
+  getExecutionState,
+  runBatchSimulation
 } from './api'
 
 const rules = ref([])
 const variables = ref([])
 const isRunning = ref(false)
+const isBatchRunning = ref(false)
 const currentVariables = ref({})
 const executionHistory = ref([])
+const batchResults = ref(null)
 
 const hasNetworkError = ref(false)
 const networkErrorModal = ref({
@@ -376,12 +382,50 @@ const handleStartExecution = async () => {
   }
 }
 
+const handleStartBatchExecution = async (runs, maxSteps) => {
+  if (rules.value.length === 0) {
+    showToast('请先添加至少一条规则', 'warning')
+    return
+  }
+  
+  const enabledRules = rules.value.filter(r => r.enabled)
+  if (enabledRules.length === 0) {
+    showToast('请至少启用一条规则', 'warning')
+    return
+  }
+  
+  const initialVariables = {}
+  for (const variable of variables.value) {
+    initialVariables[variable.name] = variable.initialValue != null ? variable.initialValue : 0
+  }
+  
+  isBatchRunning.value = true
+  batchResults.value = null
+  
+  try {
+    const response = await runBatchSimulation({
+      runs: runs,
+      maxSteps: maxSteps,
+      variables: initialVariables
+    })
+    
+    batchResults.value = response.data
+    showToast(`批量模拟完成 (${runs} 次)`, 'success')
+  } catch (error) {
+    console.error('Failed to start batch simulation:', error)
+    showToast('批量模拟失败', 'error')
+  } finally {
+    isBatchRunning.value = false
+  }
+}
+
 const handleResetExecution = async () => {
   try {
     await resetExecution()
     await fetchExecutionState()
     await fetchRules()
     stopPolling()
+    batchResults.value = null
     showToast('重置成功', 'success')
   } catch (error) {
     console.error('Failed to reset execution:', error)

@@ -93,7 +93,7 @@
                     v-model="rule.conditionVariable" 
                     class="select var-select"
                     @change="updateRule(rule)"
-                    :disabled="disabled"
+                    :disabled="disabled || rule.conditionType === 'random_less_than'"
                   >
                     <option v-for="v in availableVariables" :key="v" :value="v">
                       {{ v }}
@@ -116,6 +116,7 @@
                   <option value="less_than_or_equal"><= N</option>
                   <option value="even">% 2 == 0</option>
                   <option value="odd">% 2 == 1</option>
+                  <option value="random_less_than">random < p (概率触发)</option>
                 </select>
                 
                 <template v-if="needsConditionValue(rule.conditionType)">
@@ -129,16 +130,25 @@
                     :disabled="disabled"
                     placeholder="N"
                   />
-                  <Transition name="error-fade">
-                    <div v-if="isConditionValueInvalid(rule)" class="field-error">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="12" y1="8" x2="12" y2="12"/>
-                        <line x1="12" y1="16" x2="12.01" y2="16"/>
-                      </svg>
-                      <span>必填</span>
-                    </div>
-                  </Transition>
+                </template>
+                
+                <template v-if="rule.conditionType === 'random_less_than'">
+                  <div class="random-probability-input">
+                    <input 
+                      type="number" 
+                      v-model.number="rule.conditionProbability" 
+                      class="input probability-input"
+                      :class="{ 'input-error': isProbabilityInvalid(rule) }"
+                      @change="updateRule(rule)"
+                      @input="onRuleInputChange(rule, 'probability')"
+                      :disabled="disabled"
+                      placeholder="概率 p"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                    />
+                    <span class="probability-hint">0.0 ~ 1.0</span>
+                  </div>
                 </template>
               </div>
             </div>
@@ -180,6 +190,7 @@
                   <option value="divide">/ N (除)</option>
                   <option value="set">= N (赋值)</option>
                   <option value="copy">= [变量]</option>
+                  <option value="random_set">= random(a~b) (随机值)</option>
                 </select>
                 
                 <template v-if="needsActionValue(rule.actionType)">
@@ -193,16 +204,6 @@
                     :disabled="disabled"
                     placeholder="N"
                   />
-                  <Transition name="error-fade">
-                    <div v-if="isActionValueInvalid(rule)" class="field-error">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="12" y1="8" x2="12" y2="12"/>
-                        <line x1="12" y1="16" x2="12.01" y2="16"/>
-                      </svg>
-                      <span>必填</span>
-                    </div>
-                  </Transition>
                 </template>
 
                 <template v-if="rule.actionType === 'copy'">
@@ -216,6 +217,32 @@
                       {{ v }}
                     </option>
                   </select>
+                </template>
+
+                <template v-if="rule.actionType === 'random_set'">
+                  <div class="random-range-input">
+                    <input 
+                      type="number" 
+                      v-model.number="rule.actionMin" 
+                      class="input range-input"
+                      :class="{ 'input-error': isRandomRangeInvalid(rule) }"
+                      @change="updateRule(rule)"
+                      @input="onRuleInputChange(rule, 'actionMin')"
+                      :disabled="disabled"
+                      placeholder="min"
+                    />
+                    <span class="range-separator">~</span>
+                    <input 
+                      type="number" 
+                      v-model.number="rule.actionMax" 
+                      class="input range-input"
+                      :class="{ 'input-error': isRandomRangeInvalid(rule) }"
+                      @change="updateRule(rule)"
+                      @input="onRuleInputChange(rule, 'actionMax')"
+                      :disabled="disabled"
+                      placeholder="max"
+                    />
+                  </div>
                 </template>
               </div>
             </div>
@@ -249,7 +276,7 @@
           <select 
             v-model="newRule.conditionVariable" 
             class="select"
-            :disabled="disabled"
+            :disabled="disabled || newRule.conditionType === 'random_less_than'"
           >
             <option v-for="v in availableVariables" :key="v" :value="v">
               {{ v }}
@@ -271,6 +298,7 @@
             <option value="less_than_or_equal"><= N</option>
             <option value="even">% 2 == 0</option>
             <option value="odd">% 2 == 1</option>
+            <option value="random_less_than">random < p (概率触发)</option>
           </select>
         </div>
 
@@ -285,16 +313,23 @@
               :disabled="disabled"
               placeholder="输入数值"
             />
-            <Transition name="error-fade">
-              <div v-if="isNewConditionValueInvalid" class="field-error inline">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"/>
-                  <line x1="12" y1="8" x2="12" y2="12"/>
-                  <line x1="12" y1="16" x2="12.01" y2="16"/>
-                </svg>
-                <span>条件值为必填项</span>
-              </div>
-            </Transition>
+          </div>
+        </template>
+
+        <template v-if="newRule.conditionType === 'random_less_than'">
+          <div class="form-group">
+            <label>概率 p <span class="required-mark">*</span></label>
+            <input 
+              type="number" 
+              v-model.number="newRule.conditionProbability" 
+              class="input"
+              :class="{ 'input-error': isNewProbabilityInvalid }"
+              :disabled="disabled"
+              placeholder="0.0 ~ 1.0"
+              min="0"
+              max="1"
+              step="0.01"
+            />
           </div>
         </template>
       </div>
@@ -325,6 +360,7 @@
             <option value="divide">/ N (除以)</option>
             <option value="set">= N (赋值)</option>
             <option value="copy">= [变量]</option>
+            <option value="random_set">= random(a~b) (随机值)</option>
           </select>
         </div>
 
@@ -339,16 +375,6 @@
               :disabled="disabled"
               placeholder="输入数值"
             />
-            <Transition name="error-fade">
-              <div v-if="isNewActionValueInvalid" class="field-error inline">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"/>
-                  <line x1="12" y1="8" x2="12" y2="12"/>
-                  <line x1="12" y1="16" x2="12.01" y2="16"/>
-                </svg>
-                <span>行为值为必填项</span>
-              </div>
-            </Transition>
           </div>
         </template>
 
@@ -364,6 +390,31 @@
                 {{ v }}
               </option>
             </select>
+          </div>
+        </template>
+
+        <template v-if="newRule.actionType === 'random_set'">
+          <div class="form-group">
+            <label>随机范围 <span class="required-mark">*</span></label>
+            <div class="range-input-group">
+              <input 
+                type="number" 
+                v-model.number="newRule.actionMin" 
+                class="input range-input"
+                :class="{ 'input-error': isNewRandomRangeInvalid }"
+                :disabled="disabled"
+                placeholder="min"
+              />
+              <span class="range-separator">~</span>
+              <input 
+                type="number" 
+                v-model.number="newRule.actionMax" 
+                class="input range-input"
+                :class="{ 'input-error': isNewRandomRangeInvalid }"
+                :disabled="disabled"
+                placeholder="max"
+              />
+            </div>
           </div>
         </template>
       </div>
@@ -411,10 +462,13 @@ const newRule = ref({
   conditionType: 'always',
   conditionValue: null,
   conditionVariable: 'value',
+  conditionProbability: 0.5,
   actionType: 'add',
   actionValue: null,
   actionTargetVariable: 'value',
   actionSourceVariable: 'value',
+  actionMin: 0,
+  actionMax: 100,
   orderIndex: 0,
   enabled: true
 })
@@ -444,7 +498,7 @@ watch(() => props.variables, (newVars) => {
 }, { immediate: true, deep: true })
 
 const isValidNewRule = computed(() => {
-  const { conditionType, conditionValue, actionType, actionValue } = newRule.value
+  const { conditionType, conditionValue, conditionProbability, actionType, actionValue, actionMin, actionMax } = newRule.value
   
   if (!actionType) return false
   
@@ -456,6 +510,17 @@ const isValidNewRule = computed(() => {
     if (conditionValue === null || conditionValue === undefined || isNaN(conditionValue)) return false
   }
   
+  if (conditionType === 'random_less_than') {
+    if (conditionProbability === null || conditionProbability === undefined || isNaN(conditionProbability)) return false
+    if (conditionProbability < 0 || conditionProbability > 1) return false
+  }
+  
+  if (actionType === 'random_set') {
+    if (actionMin === null || actionMin === undefined || isNaN(actionMin)) return false
+    if (actionMax === null || actionMax === undefined || isNaN(actionMax)) return false
+    if (actionMin > actionMax) return false
+  }
+  
   return true
 })
 
@@ -465,10 +530,25 @@ const isNewConditionValueInvalid = computed(() => {
   return value === null || value === undefined || isNaN(value)
 })
 
+const isNewProbabilityInvalid = computed(() => {
+  if (newRule.value.conditionType !== 'random_less_than') return false
+  const p = newRule.value.conditionProbability
+  return p === null || p === undefined || isNaN(p) || p < 0 || p > 1
+})
+
 const isNewActionValueInvalid = computed(() => {
   if (!needsActionValue(newRule.value.actionType)) return false
   const value = newRule.value.actionValue
   return value === null || value === undefined || isNaN(value)
+})
+
+const isNewRandomRangeInvalid = computed(() => {
+  if (newRule.value.actionType !== 'random_set') return false
+  const min = newRule.value.actionMin
+  const max = newRule.value.actionMax
+  return (min === null || min === undefined || isNaN(min)) || 
+         (max === null || max === undefined || isNaN(max)) || 
+         (min > max)
 })
 
 function needsConditionValue(conditionType) {
@@ -487,6 +567,14 @@ function isConditionValueInvalid(rule) {
   return value === null || value === undefined || isNaN(value)
 }
 
+function isProbabilityInvalid(rule) {
+  if (rule.conditionType !== 'random_less_than') return false
+  const isTouched = touchedFields.value.get(`${rule.id}-probability`)
+  if (!isTouched) return false
+  const p = rule.conditionProbability
+  return p === null || p === undefined || isNaN(p) || p < 0 || p > 1
+}
+
 function isActionValueInvalid(rule) {
   if (!needsActionValue(rule.actionType)) return false
   const isTouched = touchedFields.value.get(`${rule.id}-action`)
@@ -495,8 +583,23 @@ function isActionValueInvalid(rule) {
   return value === null || value === undefined || isNaN(value)
 }
 
+function isRandomRangeInvalid(rule) {
+  if (rule.actionType !== 'random_set') return false
+  const isTouched = touchedFields.value.get(`${rule.id}-randomRange`)
+  if (!isTouched) return false
+  const min = rule.actionMin
+  const max = rule.actionMax
+  return (min === null || min === undefined || isNaN(min)) || 
+         (max === null || max === undefined || isNaN(max)) || 
+         (min > max)
+}
+
 function onRuleInputChange(rule, field) {
-  touchedFields.value.set(`${rule.id}-${field}`, true)
+  if (field === 'actionMin' || field === 'actionMax') {
+    touchedFields.value.set(`${rule.id}-randomRange`, true)
+  } else {
+    touchedFields.value.set(`${rule.id}-${field}`, true)
+  }
 }
 
 function isCurrentlyExecuting(ruleId) {
@@ -512,26 +615,49 @@ function wasTriggered(ruleId) {
 function addRule() {
   if (!isValidNewRule.value) return
   
-  emit('add-rule', {
+  const ruleData = {
     conditionType: newRule.value.conditionType,
-    conditionValue: needsConditionValue(newRule.value.conditionType) ? newRule.value.conditionValue : null,
     conditionVariable: newRule.value.conditionVariable || 'value',
     actionType: newRule.value.actionType,
-    actionValue: needsActionValue(newRule.value.actionType) ? newRule.value.actionValue : null,
     actionTargetVariable: newRule.value.actionTargetVariable || 'value',
-    actionSourceVariable: newRule.value.actionType === 'copy' ? newRule.value.actionSourceVariable : null,
     orderIndex: props.rules.length,
     enabled: true
-  })
+  }
+  
+  if (needsConditionValue(newRule.value.conditionType)) {
+    ruleData.conditionValue = newRule.value.conditionValue
+  }
+  
+  if (newRule.value.conditionType === 'random_less_than') {
+    ruleData.conditionProbability = newRule.value.conditionProbability
+  }
+  
+  if (needsActionValue(newRule.value.actionType)) {
+    ruleData.actionValue = newRule.value.actionValue
+  }
+  
+  if (newRule.value.actionType === 'copy') {
+    ruleData.actionSourceVariable = newRule.value.actionSourceVariable
+  }
+  
+  if (newRule.value.actionType === 'random_set') {
+    ruleData.actionMin = newRule.value.actionMin
+    ruleData.actionMax = newRule.value.actionMax
+  }
+  
+  emit('add-rule', ruleData)
   
   newRule.value = {
     conditionType: 'always',
     conditionValue: null,
     conditionVariable: availableVariables.value[0] || 'value',
+    conditionProbability: 0.5,
     actionType: 'add',
     actionValue: null,
     actionTargetVariable: availableVariables.value[0] || 'value',
     actionSourceVariable: availableVariables.value[0] || 'value',
+    actionMin: 0,
+    actionMax: 100,
     orderIndex: 0,
     enabled: true
   }
@@ -555,12 +681,21 @@ function updateRule(rule) {
     updates.conditionValue = rule.conditionValue
   }
   
+  if (rule.conditionType === 'random_less_than') {
+    updates.conditionProbability = rule.conditionProbability
+  }
+  
   if (needsActionValue(rule.actionType)) {
     updates.actionValue = rule.actionValue
   }
   
   if (rule.actionType === 'copy') {
     updates.actionSourceVariable = rule.actionSourceVariable
+  }
+  
+  if (rule.actionType === 'random_set') {
+    updates.actionMin = rule.actionMin
+    updates.actionMax = rule.actionMax
   }
   
   emit('update-rule', rule.id, updates)
@@ -893,6 +1028,43 @@ function handleMoveDown(rule, index) {
   width: 14px;
   height: 14px;
   flex-shrink: 0;
+}
+
+.random-probability-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.probability-input {
+  width: 80px;
+}
+
+.probability-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.random-range-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.range-input {
+  width: 70px;
+}
+
+.range-separator {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.range-input-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .rule-arrow {
