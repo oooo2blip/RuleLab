@@ -56,7 +56,7 @@ public class ExecutionService {
                     currentHistory.add(result);
                     executionHistory.set(currentHistory);
                     
-                    Thread.sleep(500);
+                    Thread.sleep(100);
                 }
                 
                 log.info("Execution completed after {} rounds", results.size());
