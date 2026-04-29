@@ -55,11 +55,7 @@
         <div class="current-state-display">
           <div 
             class="state-value" 
-            :class="{ 
-              'value-changed': hasChanged,
-              'value-flash': isFlashing
-            }"
-            @animationend="onAnimationEnd"
+            :class="{ 'value-flash': isFlashing }"
           >
             {{ currentState }}
           </div>
@@ -122,7 +118,7 @@
 </template>
 
 <script setup>
-import { ref, watch, computed, nextTick } from 'vue'
+import { ref, watch, nextTick } from 'vue'
 
 const props = defineProps({
   initialValue: {
@@ -149,11 +145,6 @@ const localInitialValue = ref(props.initialValue)
 const prevState = ref(props.currentState)
 const hasInitialValueError = ref(false)
 const isFlashing = ref(false)
-const animationCount = ref(0)
-
-const hasChanged = computed(() => {
-  return prevState.value !== props.currentState
-})
 
 watch(() => props.initialValue, (newVal) => {
   localInitialValue.value = newVal
@@ -166,7 +157,7 @@ watch(() => props.currentState, (newVal, oldVal) => {
     triggerFlashAnimation()
     setTimeout(() => {
       prevState.value = newVal
-    }, 1600)
+    }, 800)
   }
 })
 
@@ -188,21 +179,10 @@ function handleInitialValueChange() {
 }
 
 function triggerFlashAnimation() {
-  animationCount.value = 0
   isFlashing.value = false
   nextTick(() => {
     isFlashing.value = true
   })
-}
-
-function onAnimationEnd() {
-  animationCount.value++
-  if (animationCount.value < 2) {
-    isFlashing.value = false
-    nextTick(() => {
-      isFlashing.value = true
-    })
-  }
 }
 
 function handleStart() {
@@ -352,10 +332,6 @@ validateInitialValue()
   transition: all 0.3s ease;
 }
 
-.state-value.value-changed {
-  animation: value-change 0.8s ease;
-}
-
 .state-value.value-flash {
   animation: color-flash 0.8s ease;
 }
@@ -450,35 +426,12 @@ validateInitialValue()
   border-color: #e3b341;
 }
 
-@keyframes value-change {
-  0% {
-    transform: scale(1);
-    color: var(--accent-primary);
-  }
-  50% {
-    transform: scale(1.3);
-    color: var(--accent-success);
-  }
-  100% {
-    transform: scale(1);
-    color: var(--accent-primary);
-  }
-}
-
 @keyframes color-flash {
   0% {
     color: var(--accent-primary);
     transform: scale(1);
   }
-  25% {
-    color: var(--accent-success);
-    transform: scale(1.3);
-  }
   50% {
-    color: var(--accent-primary);
-    transform: scale(1.15);
-  }
-  75% {
     color: var(--accent-success);
     transform: scale(1.3);
   }
