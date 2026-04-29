@@ -2,6 +2,9 @@ package com.rulelab.dto;
 
 import lombok.Data;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Data
 public class RuleDTO {
     private Long id;
@@ -14,4 +17,18 @@ public class RuleDTO {
     private String actionSourceVariable;
     private Integer orderIndex;
     private Boolean enabled;
+    
+    private String nodeType;
+    private Long parentId;
+    private String branchType;
+    private String conditionLogic;
+    private RuleNodeDTO.ConditionGroupDTO conditionGroup;
+    private Boolean hasElse;
+    private Integer depth;
+    private Double conditionProbability;
+    private Integer actionMin;
+    private Integer actionMax;
+    
+    private List<RuleDTO> thenChildren = new ArrayList<>();
+    private List<RuleDTO> elseChildren = new ArrayList<>();
 }

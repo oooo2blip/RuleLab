@@ -13,6 +13,7 @@ import java.util.*;
 public class RuleEngine {
 
     private static final int MAX_ROUNDS = 50;
+    private final Random random = new Random();
 
     public List<ExecutionResultDTO> executeRules(List<Rule> rules, Map<String, Integer> initialVariables) {
         List<ExecutionResultDTO> results = new ArrayList<>();
@@ -38,7 +39,11 @@ public class RuleEngine {
             List<VariableChangeDTO> changes = new ArrayList<>();
 
             if (isEnabled) {
-                triggered = evaluateCondition(rule, conditionValue);
+                if (rule.isRandomCondition()) {
+                    triggered = evaluateRandomCondition(rule);
+                } else {
+                    triggered = evaluateCondition(rule, conditionValue);
+                }
 
                 if (triggered) {
                     targetValueAfter = executeAction(rule, currentVariables);
@@ -124,7 +129,13 @@ public class RuleEngine {
                 }
 
                 Integer conditionValue = currentVariables.getOrDefault(conditionVar, 0);
-                boolean triggered = evaluateCondition(rule, conditionValue);
+                boolean triggered;
+                
+                if (rule.isRandomCondition()) {
+                    triggered = evaluateRandomCondition(rule);
+                } else {
+                    triggered = evaluateCondition(rule, conditionValue);
+                }
 
                 if (triggered) {
                     Integer originalValue = currentVariables.getOrDefault(actionTargetVar, 0);
@@ -199,13 +210,37 @@ public class RuleEngine {
         };
     }
 
+    public boolean evaluateRandomCondition(Rule rule) {
+        Double probability = rule.getConditionProbability();
+        double p = probability != null ? probability : 0.5;
+        double randomValue = random.nextDouble();
+        boolean result = randomValue < p;
+        log.debug("Random condition: random({}) < {} = {}", randomValue, p, result);
+        return result;
+    }
+
     public int executeAction(Rule rule, Map<String, Integer> variables) {
         String actionType = rule.getActionType();
         Integer actionValue = rule.getActionValue();
         String targetVar = rule.getActionTargetVariable() != null ? rule.getActionTargetVariable() : "value";
         String sourceVar = rule.getActionSourceVariable();
+        Integer actionMin = rule.getActionMin();
+        Integer actionMax = rule.getActionMax();
 
         int currentValue = variables.getOrDefault(targetVar, 0);
+
+        if ("random_set".equals(actionType)) {
+            int min = actionMin != null ? actionMin : 0;
+            int max = actionMax != null ? actionMax : 100;
+            if (min > max) {
+                int temp = min;
+                min = max;
+                max = temp;
+            }
+            int randomResult = random.nextInt(max - min + 1) + min;
+            log.debug("Random action: random({}~{}) = {}", min, max, randomResult);
+            return randomResult;
+        }
 
         return switch (actionType) {
             case "add" -> currentValue + (actionValue != null ? actionValue : 0);
@@ -237,6 +272,12 @@ public class RuleEngine {
         String conditionType = rule.getConditionType();
         Integer conditionValue = rule.getConditionValue();
         String conditionVar = rule.getConditionVariable() != null ? rule.getConditionVariable() : "value";
+        Double probability = rule.getConditionProbability();
+
+        if ("random_less_than".equals(conditionType)) {
+            double p = probability != null ? probability : 0.5;
+            return String.format("IF random < %.2f (概率触发)", p);
+        }
 
         return switch (conditionType) {
             case "always" -> String.format("IF %s (总是执行)", conditionVar);
@@ -263,6 +304,14 @@ public class RuleEngine {
         Integer actionValue = rule.getActionValue();
         String targetVar = rule.getActionTargetVariable() != null ? rule.getActionTargetVariable() : "value";
         String sourceVar = rule.getActionSourceVariable();
+        Integer actionMin = rule.getActionMin();
+        Integer actionMax = rule.getActionMax();
+
+        if ("random_set".equals(actionType)) {
+            int min = actionMin != null ? actionMin : 0;
+            int max = actionMax != null ? actionMax : 100;
+            return String.format("THEN %s = random(%d~%d)", targetVar, min, max);
+        }
 
         return switch (actionType) {
             case "add" -> String.format("THEN %s + %d", targetVar, actionValue != null ? actionValue : 0);
@@ -273,5 +322,9 @@ public class RuleEngine {
             case "copy" -> String.format("THEN %s = %s", targetVar, sourceVar != null ? sourceVar : "?");
             default -> String.format("THEN %s (未知行为)", targetVar);
         };
+    }
+
+    public Random getRandom() {
+        return random;
     }
 }
